@@ -15,6 +15,7 @@
 - **Steady Breath.** Breath counting that grows from 5 to 10 to 13 minutes.
 - **Missed sums.** Sums answered wrongly return after 1, 3, 7 and 16 days.
 - **Research notes.** Each exercise says how strong its evidence is, including when it’s weak.
+- **Steady Mind.** Four CBT skills for anxiety and anger: a two-minute breathing exercise, thought checks, worry tests and an anger plan. Entries are encrypted. It has no scores, streaks or XP, and says when to get professional help.
 - **Extras.** Optional logic and discernment puzzles, outside sessions, checks and plans.
 - **Deep Focus.** Timed work that grows from 10 to 25 to 50 minutes.
 - **Motivation.** XP, whetstone grits as ranks, streaks with freezes, badges.

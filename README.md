@@ -31,6 +31,9 @@ Install [pre-commit](https://pre-commit.com) and [gitleaks](https://github.com/g
 | `src/exercises.js` | The exercises and monthly check |
 | `src/app.js` | Screens and navigation |
 | `src/store.js` | On-phone storage and backup validation |
+| `src/mind.js` | Steady Mind: calming, thought checks, worry tests and an anger plan |
+| `src/vault.js` | Encrypted storage for Steady Mind entries |
+| `src/passkey.js` | Face ID or Touch ID unlock for those entries |
 | `src/voice.js` | Optional spoken answers |
 | `sw.js` | Offline support |
 
