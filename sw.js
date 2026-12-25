@@ -1,5 +1,5 @@
 // Offline support. VERSION is a hash of the app's files, written by `npm run stamp`.
-const VERSION = '5fe0386cc844';
+const VERSION = '29d7608bbcf3';
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'src/app.js', 'src/core.js', 'src/content.js', 'src/exercises.js', 'src/store.js', 'src/ui.js', 'src/voice.js',

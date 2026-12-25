@@ -163,15 +163,35 @@ async function sprintRound(ctx, level, seconds) {
     const ok = Number(typed) === q.answer;
     track(ctx, `sprint:${q.kind}`, ok);
     if (ok) right++;
-    else review.push({ q: `${q.text} = ${q.answer}`, yours: typed, ok });
+    else review.push({ q: `${q.text} = ${q.answer}`, yours: typed, ok, text: q.text, answer: q.answer });
   }
   return { right, done, review };
 }
+// Sums missed on earlier days, with no time limit, before the clock starts.
+async function retrySums(ctx) {
+  const { stage, signal, state, today, save } = ctx;
+  const due = C.dueSums(state.missedSums, today);
+  if (!due.length) return;
+  for (const [i, q] of due.entries()) {
+    const typed = await keypad(ctx, { head: h('p', { class: 'count' }, `Sums you missed before, ${count(i, due.length)}. Take your time`), prompt: q.text });
+    const ok = Number(typed) === q.answer;
+    state.missedSums = C.reviewSum(state.missedSums, q.text, ok, today);
+    save();
+    const next = button(i + 1 < due.length ? 'Next' : 'Continue', null);
+    put(stage, h('div', { class: 'prompt big' }, `${q.text} = ${q.answer}`), h('p', { class: 'verdict center', 'aria-live': 'polite' }, ok ? '✓ Correct' : `✗ You: ${typed}. This one comes back tomorrow.`), next);
+    await press(signal, next);
+  }
+  const go = button('Start the clock', null);
+  put(stage, h('div', { class: 'prompt' }, `Now your ${SPRINT_SECONDS}-second sprint.`), go);
+  await press(signal, go);
+}
 async function sprint(ctx) {
-  const { level } = ctx;
+  const { level, state, today } = ctx;
+  await retrySums(ctx);
   const { right, done, review } = await sprintRound(ctx, level, SPRINT_SECONDS);
+  state.missedSums = C.addMissed(state.missedSums, review, today);
   const target = C.sprintTarget(level, SPRINT_SECONDS);
-  return { score: done ? (right / done) * Math.min(1, right / target) : 0, best: right, detail: `${right} of ${done} correct in ${SPRINT_SECONDS} seconds`, review };
+  return { score: done ? (right / done) * Math.min(1, right / target) : 0, best: right, detail: `${right} of ${done} correct in ${SPRINT_SECONDS} seconds${review.length ? '. The ones you missed will come back tomorrow' : ''}`, review };
 }
 
 async function estimate(ctx) {
@@ -250,65 +270,6 @@ async function flaws(ctx) {
   return { score: right / n, detail: `${right} of ${n} judged correctly`, best: right };
 }
 
-const matchTF = (text) => { const k = C.matchOption(text, ['true', 'false']); return k < 0 ? null : k === 0; };
-export const CONFIDENCE = [50, 60, 70, 80, 90, 99];
-// Look a fact up online and record the verdict. The link carries only the fact's name.
-export function factCheck(state, facts, save = () => {}) {
-  return h('details', { class: 'facts' }, h('summary', {}, 'Check these facts yourself'), facts.map((f) => {
-    const marks = [['ok', 'Confirmed'], ['wrong', 'Wrong']].map(([v, label]) => {
-      const b = button(label, () => {
-        if (state.factChecks[f.name] === v) delete state.factChecks[f.name]; else state.factChecks[f.name] = v;
-        save(); paint();
-      }, 'option');
-      return [v, b];
-    });
-    const paint = () => marks.forEach(([v, b]) => { const on = state.factChecks[f.name] === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-    paint();
-    const url = `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(f.name)}`;
-    return h('div', {}, h('p', {}, f.text, ' ', h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Look it up')), h('div', { class: 'options two' }, marks.map((x) => x[1])));
-  }), h('p', { class: 'hint' }, 'Facts you mark wrong are no longer used, and this question won’t count.'));
-}
-async function calibrate(ctx) {
-  const { stage, signal, rng, state } = ctx;
-  const n = 10, briers = [], tally = {};
-  let right = 0, stated = 0, counted = 0;
-  for (let i = 0; i < n; i++) {
-    const q = C.genClaim(rng, D.FACT_TABLES, state.factChecks);
-    const body = (side) => [h('p', { class: 'count' }, count(i, n)), h('div', { class: 'prompt' }, h('p', {}, q.text)), side];
-    const t = button('True', null, 'option'), f = button('False', null, 'option');
-    put(stage, body(h('div', { class: 'options two' }, t, f)));
-    const said = await until(signal, (done) => {
-      t.addEventListener('click', () => done(true)); f.addEventListener('click', () => done(false));
-      return voice.hear((text) => { const k = matchTF(text); if (k !== null) done(k); });
-    });
-    const row = h('div', { class: 'options three' });
-    put(stage, body([h('p', { class: 'ask' }, `You said ${said ? 'true' : 'false'}. How sure are you?`), row]));
-    const conf = await until(signal, (done) => { for (const c of CONFIDENCE) row.append(button(c === 50 ? '50% (a guess)' : `${c}%`, () => done(c), 'option'));
-      return voice.hear((text) => { const k = C.matchOption(text, CONFIDENCE.map(String)); if (k >= 0) done(CONFIDENCE[k]); });
-    });
-    const ok = said === q.truth;
-    const next = button('Continue', null);
-    put(stage, body([h('p', { class: 'verdict', 'aria-live': 'polite' }, `${ok ? '✓ Right' : '✗ Wrong'}. It’s ${q.truth}.`), h('p', {}, q.why), next, factCheck(state, q.facts, ctx.save)]));
-    await press(signal, next);
-    // A question built on a fact you've marked wrong doesn't count.
-    if (q.facts.some((f) => state.factChecks[f.name] === 'wrong')) continue;
-    counted++;
-    if (ok) right++;
-    stated += conf;
-    briers.push(C.brier(conf / 100, ok));
-    const b = (tally[conf] ||= { n: 0, right: 0 });
-    b.n++; if (ok) b.right++;
-  }
-  for (const [c, b] of Object.entries(tally)) {
-    const all = (state.calibration[c] ||= { n: 0, right: 0 });
-    all.n += b.n; all.right += b.right;
-  }
-  if (!counted) return { score: 0, detail: 'Every question used a fact you marked wrong, so this round wasn’t counted.', uncounted: true };
-  const avg = Math.round(stated / counted), pct = (right / counted) * 100;
-  const lean = avg - pct > 10 ? 'You were surer than you should have been.' : pct - avg > 10 ? 'You knew more than you gave yourself credit for.' : 'Your confidence matched your results.';
-  return { score: C.calibrationScore(briers), detail: `${right} of ${counted} right, with ${avg}% average confidence. ${lean}` };
-}
-
 async function askEvidence(ctx, level, i, n) {
   const q = C.genEvidence(level, ctx.rng, D.EVIDENCE);
   return await choose(ctx, { head: count(i, n), body: h('p', {}, q.text), options: q.options, answer: q.answer, why: q.why }) === q.answer;
@@ -375,34 +336,33 @@ async function hold(ctx) {
   return { score: r.score, detail: `Held back on ${r.stops - r.slips} of ${r.stops} threes, missed ${r.missed} other${r.missed === 1 ? '' : 's'}. Average reaction ${Math.round(r.mean)} ms, varying by ${Math.round(r.sd)} ms. Steadier is better.` };
 }
 
-async function deep(ctx) {
-  const { stage, signal, state, save } = ctx;
-  let audio = null, lock = null;
-  if (!state.activeFocus) {
-    const task = h('input', { type: 'text', id: 'task', maxlength: 80, placeholder: 'Finish the first draft', autocomplete: 'off' });
-    const row = h('div', { class: 'options three' }), suggested = C.suggestFocus(state.focusDone);
-    put(stage, h('label', { class: 'ask', for: 'task' }, 'What will you work on?'), task, h('p', { class: 'ask' }, 'For how long?'), row);
-    const minutes = await until(signal, (done) => { for (const m of [10, 25, 50]) row.append(button([`${m} min`, m === suggested && h('small', {}, 'Suggested')], () => done(m), `option ${m === suggested ? 'on' : ''}`)); });
-    try { audio = new AudioContext(); } catch { /* silent finish */ }
-    state.activeFocus = { start: Date.now(), minutes, task: task.value.trim(), drifts: 0 };
-    save();
-  }
-  const f = state.activeFocus;
+const openAudio = () => { try { return new AudioContext(); } catch { return null; } }; // no sound: finishes silently
+function chime(audio) {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain();
+  g.gain.setValueAtTime(0.2, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 1.5);
+  o.frequency.value = 660; o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + 1.5);
+}
+const pickMinutes = (signal, row, lengths, suggested) => until(signal, (done) => {
+  for (const m of lengths) row.append(button([`${m} min`, m === suggested && h('small', {}, 'Suggested')], () => done(m), `option ${m === suggested ? 'on' : ''}`));
+});
+// Counts down by the clock, so it stays right if the phone locks. Resolves with whole minutes done.
+async function countdown({ stage, signal }, { start, minutes, title, hint, drifts, onDrift }) {
+  let lock = null;
   const keepAwake = async () => {
     try { if (document.visibilityState === 'visible' && !signal.aborted) lock = await navigator.wakeLock.request('screen'); } catch { /* unsupported */ }
   };
   document.addEventListener('visibilitychange', keepAwake);
   keepAwake();
-  const clock = h('div', { class: 'clock' }), drifts = h('span', {}, String(f.drifts));
-  const drift = button(['My mind wandered (', drifts, ')'], () => { f.drifts++; drifts.textContent = f.drifts; save(); }, 'option tall');
+  const clock = h('div', { class: 'clock' }), shown = h('span', {}, String(drifts));
+  const drift = button(['My mind wandered (', shown, ')'], () => { shown.textContent = onDrift(); }, 'option tall');
   const stop = button('End now', null, 'btn quiet');
-  put(stage, h('p', { class: 'ask center' }, f.task || 'One thing at a time'), clock, drift,
-    h('p', { class: 'hint' }, 'Tap when you notice you’ve drifted, then return. You can leave the app; the time keeps running.'), stop);
-  const total = f.minutes * 60000;
+  put(stage, h('p', { class: 'ask center' }, title), clock, drift, h('p', { class: 'hint' }, hint), stop);
+  const total = minutes * 60000;
   try {
     await until(signal, (done) => {
       const tick = () => {
-        const left = total - (Date.now() - f.start);
+        const left = total - (Date.now() - start);
         if (left <= 0) { done(); return; }
         const sec = Math.ceil(left / 1000);
         clock.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
@@ -416,17 +376,46 @@ async function deep(ctx) {
     document.removeEventListener('visibilitychange', keepAwake);
     lock?.release().catch(() => {});
   }
-  const mins = Math.floor(C.clamp(Date.now() - f.start, 0, total) / 60000);
+  return Math.floor(C.clamp(Date.now() - start, 0, total) / 60000);
+}
+async function deep(ctx) {
+  const { stage, signal, state, save } = ctx;
+  let audio = null;
+  if (!state.activeFocus) {
+    const task = h('input', { type: 'text', id: 'task', maxlength: 80, placeholder: 'Finish the first draft', autocomplete: 'off' });
+    const row = h('div', { class: 'options three' });
+    put(stage, h('label', { class: 'ask', for: 'task' }, 'What will you work on?'), task, h('p', { class: 'ask' }, 'For how long?'), row);
+    const minutes = await pickMinutes(signal, row, [10, 25, 50], C.suggestFocus(state.focusDone));
+    audio = openAudio();
+    state.activeFocus = { start: Date.now(), minutes, task: task.value.trim(), drifts: 0 };
+    save();
+  }
+  const f = state.activeFocus;
+  const mins = await countdown(ctx, {
+    start: f.start, minutes: f.minutes, title: f.task || 'One thing at a time', drifts: f.drifts, onDrift: () => { f.drifts++; save(); return f.drifts; },
+    hint: 'Tap when you notice you’ve drifted, then return. You can leave the app; the time keeps running.',
+  });
   state.activeFocus = null;
   if (mins < 5) { save(); return { score: 0, detail: 'Sessions under 5 minutes aren’t counted. Come back when you have a clear stretch.', uncounted: true }; }
-  if (audio && mins >= f.minutes) {
-    const o = audio.createOscillator(), g = audio.createGain();
-    g.gain.setValueAtTime(0.2, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 1.5);
-    o.frequency.value = 660; o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + 1.5);
-  }
+  if (mins >= f.minutes) chime(audio);
   state.focusMinutes += mins;
   if (mins >= f.minutes) state.focusDone[f.minutes] = (state.focusDone[f.minutes] || 0) + 1;
-  return { score: 1, best: mins, xp: mins * 2, detail: `${mins} minutes of focus. You noticed ${plural(f.drifts, 'drift')}.` };
+  return { score: 1, headline: `${mins} min`, best: mins, xp: mins * 2, detail: `${mins} minutes of focus. You noticed ${plural(f.drifts, 'drift')}.` };
+}
+async function breath(ctx) {
+  const { stage, signal, state } = ctx;
+  const row = h('div', { class: 'options three' });
+  put(stage, h('p', { class: 'prompt' }, 'Sit comfortably. Count each breath out, from 1 to 10, then start again.'), h('p', { class: 'ask' }, 'For how long?'), row);
+  const minutes = await pickMinutes(signal, row, [5, 10, 13], C.suggestBreath(state.breathDone));
+  const audio = openAudio();
+  let drifts = 0;
+  const mins = await countdown(ctx, {
+    start: Date.now(), minutes, title: 'Count each breath out, 1 to 10', drifts, onDrift: () => ++drifts,
+    hint: 'When you notice your mind has wandered, tap and go back to 1. Close your eyes if you like. A chime marks the end if your sound is on.',
+  });
+  if (mins < 2) return { score: 0, detail: 'Sessions under 2 minutes aren’t counted. Try again when you have a quiet moment.', uncounted: true };
+  if (mins >= minutes) { chime(audio); state.breathDone[minutes] = (state.breathDone[minutes] || 0) + 1; }
+  return { score: 1, headline: `${mins} min`, best: mins, xp: mins * 2, detail: `${plural(mins, 'minute')} of steady breathing. You noticed your mind wander ${drifts === 1 ? 'once' : `${drifts} times`}, and each return is practice.` };
 }
 
 // ---------- Baseline and monthly check ----------
@@ -454,22 +443,16 @@ async function check(ctx) {
   const { stage, signal, state, today } = ctx;
   const intro = async (part, title, text) => {
     const go = button('Start', null);
-    put(stage, h('p', { class: 'count' }, `Part ${part} of 5`), h('h1', {}, title), h('p', { class: 'lead' }, text), go);
+    put(stage, h('p', { class: 'count' }, `Part ${part} of 3`), h('h1', {}, title), h('p', { class: 'lead' }, text), go);
     await press(signal, go);
   };
   await intro(1, 'Memory', 'Digits appear one at a time. Type them back in order. The number grows until you miss the same length twice.');
   const digits = await digitSpan(ctx);
   await intro(2, 'Calculation', 'Solve as many as you can in 60 seconds.');
   const calc = (await sprintRound(ctx, 6, 60)).right;
-  await intro(3, 'Logic', 'Six problems with no time limit. In the deductions, assume every group has at least one member.');
-  let logic = 0;
-  for (let i = 0; i < 6; i++) if (await (i < 4 ? askDeduction : askOrder)(ctx, 6, i, 6)) logic++;
-  await intro(4, 'Discernment', 'Four questions about what the evidence shows, with no time limit.');
-  let judgement = 0;
-  for (let i = 0; i < 4; i++) if (await askEvidence(ctx, 5, i, 4)) judgement++;
-  await intro(5, 'Focus', 'Squares light up one at a time. Tap when a square is in the same place as the one two steps before it.');
+  await intro(3, 'Focus', 'Squares light up one at a time. Tap when a square is in the same place as the one two steps before it.');
   const focus = Math.round((await nbackRound(ctx, { n: 2, dual: false })).score * 100);
-  const result = { day: today, digits, calc, logic, judgement, focus };
+  const result = { day: today, digits, calc, focus };
   const first = state.checks.length === 0;
   state.checks.push(result);
   if (first) {
@@ -484,17 +467,17 @@ export const EXERCISES = [
   ex('vault', 'Number Vault', 'memory', 3, vault, 'Hold long numbers in memory', 'Study a number, do a quick sum to clear your head, then type the number back. Three rounds.', 'Turn each pair of digits into a picture and link the pictures into a scene.', { timed: true, unit: 'digits' }),
   ex('palace', 'Memory Palace', 'memory', 4, palace, 'Store objects along a familiar route', 'Place one object at each stop of your route. Then walk it again and pick each object in order.', 'Make each picture touch something at the stop. Motion and absurdity make it stick.', { unit: 'objects' }),
   ex('recall', 'Card Review', 'memory', 3, recall, 'Lock in facts with spaced recall', 'New starter cards are explained first. Then you’ll see each prompt, answer from memory, and say how well you knew it.', 'If you hesitate for more than a few seconds, count it as hard.', { daily: false, rated: false }),
-  ex('sprint', 'Number Sprint', 'calculation', 2, sprint, 'Fast, accurate mental arithmetic', 'Solve as many as you can in 90 seconds. Accuracy counts as much as speed.', 'Work from left to right, starting with the biggest digits.', { timed: true, unit: 'correct' }),
+  ex('sprint', 'Number Sprint', 'calculation', 2, sprint, 'Fast, accurate mental arithmetic', 'Retry any sums you missed on earlier days, then solve as many as you can in 90 seconds. Accuracy counts as much as speed.', 'Work from left to right, starting with the biggest digits.', { timed: true, unit: 'correct' }),
   ex('estimate', 'Quick Estimate', 'calculation', 3, estimate, 'Get close without working it out', 'Type a close answer to eight problems, 20 seconds each. You don’t need to be exact.', 'Round one number up and the other down so the errors cancel.', { timed: true }),
-  ex('deduction', 'Deduction', 'logic', 4, deduction, 'Decide what really follows', 'Accept the statements as true, then decide whether the conclusion must be true. Assume every group has at least one member.', 'Try to imagine a case where the statements hold but the conclusion fails.', { unit: 'of 8' }),
-  ex('ordering', 'Finish Order', 'logic', 4, ordering, 'Work out an order from clues', 'Use the clues to find who finished where. Each race has exactly one solution.', 'Start with the clue that rules out the most, and hold the order in your head.', { unit: 'of 4' }),
-  ex('flaws', 'Flaw Finder', 'discernment', 3, flaws, 'Spot the weak point in an argument', 'Read each argument and name its main flaw. Some of them are sound.', 'Ask what else could explain it, and who is missing.', { unit: 'of 6' }),
-  ex('calibrate', 'How Sure?', 'discernment', 3, calibrate, 'Match your confidence to the facts', 'Judge ten claims and say how sure you are. You score best by being honest, not bold.', 'Think of one reason you might be wrong before you choose a percentage.'),
-  ex('evidence', 'Weigh the Evidence', 'discernment', 4, evidence, 'Read risks and test results correctly', 'Work out what a result really tells you. Take your time.', 'Picture 10,000 cases and count them.', { unit: 'of 5' }),
-  ex('nback', 'Pairs Back', 'focus', 2, nback, 'Keep a moving sequence in mind', 'Squares light up one at a time. Tap when one matches the square a set number of steps back.', 'Keep a steady rhythm. If you lose the thread, start again from the next square.', { timed: true, unit: 'back' }),
-  ex('hold', 'Hold Back', 'focus', 2, hold, 'Stay alert and resist autopilot', 'Tap for every number except 3. It is dull on purpose.', 'Aim for steady taps, not fast ones.', { timed: true }),
+  ex('deduction', 'Deduction', 'logic', 4, deduction, 'Decide what really follows', 'Accept the statements as true, then decide whether the conclusion must be true. Assume every group has at least one member.', 'Try to imagine a case where the statements hold but the conclusion fails.', { unit: 'of 8', daily: false, extra: true }),
+  ex('ordering', 'Finish Order', 'logic', 4, ordering, 'Work out an order from clues', 'Use the clues to find who finished where. Each race has exactly one solution.', 'Start with the clue that rules out the most, and hold the order in your head.', { unit: 'of 4', daily: false, extra: true }),
+  ex('flaws', 'Flaw Finder', 'discernment', 3, flaws, 'Spot the weak point in an argument', 'Read each argument and name its main flaw. Some of them are sound.', 'Ask what else could explain it, and who is missing.', { unit: 'of 6', daily: false, extra: true }),
+  ex('evidence', 'Weigh the Evidence', 'discernment', 4, evidence, 'Read risks and test results correctly', 'Work out what a result really tells you. Take your time.', 'Picture 10,000 cases and count them.', { unit: 'of 5', daily: false, extra: true }),
+  ex('breath', 'Steady Breath', 'focus', 5, breath, 'Train attention by counting breaths', 'Count each breath out from 1 to 10. When you notice your mind has wandered, tap and start again at 1.', 'Don’t force your breathing. Noticing you’ve drifted is the skill, not staying perfect.', { rated: false, unit: 'minutes' }),
+  ex('nback', 'Pairs Back', 'focus', 2, nback, 'Keep a moving sequence in mind', 'Squares light up one at a time. Tap when one matches the square a set number of steps back.', 'Keep a steady rhythm. If you lose the thread, start again from the next square.', { timed: true, unit: 'back', daily: false, drill: true }),
+  ex('hold', 'Hold Back', 'focus', 2, hold, 'Stay alert and resist autopilot', 'Tap for every number except 3. It is dull on purpose.', 'Aim for steady taps, not fast ones.', { timed: true, daily: false, drill: true }),
   ex('deep', 'Deep Focus', 'focus', 25, deep, 'Timed work on something real', 'Pick one real task and a length of time. Tap whenever you notice your mind has wandered.', 'Put everything else out of reach before you start.', { daily: false, rated: false, unit: 'minutes' }),
 ];
 // Not a training exercise, so it stays out of the lists above.
-const CHECK = ex('check', 'Monthly Check', 'memory', 8, check, 'Measure all five skills', 'Five short parts, about 8 minutes. The tasks stay the same every month so you can compare like with like.', 'Do it rested and undisturbed, at a similar time of day each month.', { daily: false, rated: false, timed: true, voice: true });
+const CHECK = ex('check', 'Monthly Check', 'memory', 5, check, 'Measure memory, calculation and focus', 'Three short parts, about 5 minutes. The tasks stay the same every month so you can compare like with like.', 'Do it rested and undisturbed, at a similar time of day each month.', { daily: false, rated: false, timed: true, voice: true });
 export const byId = Object.fromEntries([...EXERCISES, CHECK].map((e) => [e.id, e]));

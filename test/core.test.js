@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../src/core.js';
 import * as D from '../src/content.js';
-import { freshState, validState } from '../src/store.js';
+import { freshState, validState, migrate } from '../src/store.js';
+import { EXERCISES, byId } from '../src/exercises.js';
 
 const levels = Array.from({ length: 20 }, (_, i) => i + 1);
 
@@ -123,17 +124,6 @@ test('evidence questions offer the answer once among distinct options', () => {
   }
 });
 
-test('calibration rewards honest confidence', () => {
-  assert.equal(C.calibrationScore([C.brier(0.5, true), C.brier(0.5, false)]), 0.5);
-  assert.ok(C.calibrationScore([C.brier(0.99, false)]) === 0);
-  const expected = (say, truth) => truth * C.brier(say, true) + (1 - truth) * C.brier(say, false);
-  assert.ok(expected(0.7, 0.7) < expected(0.99, 0.7) && expected(0.7, 0.7) < expected(0.5, 0.7));
-  const r = C.makeRng(6);
-  let t = 0;
-  for (let i = 0; i < 1000; i++) t += C.genClaim(r, D.FACT_TABLES).truth;
-  assert.ok(t > 420 && t < 580);
-});
-
 test('n-back has the promised matches and guessing does not pay', () => {
   const r = C.makeRng(7);
   for (let n = 1; n <= 6; n++) for (let i = 0; i < 50; i++) {
@@ -166,12 +156,6 @@ test('content is well formed', () => {
     for (const a of avoid) assert.ok(D.FLAWS.includes(a), a);
     assert.ok(!avoid.includes(flaw));
   }
-  for (const t of D.FACT_TABLES) assert.equal(new Set(t.rows.map((x) => x[0])).size, t.rows.length);
-});
-
-test('daily plan covers all five skills and favours neglected exercises', () => {
-  const ex = [{ id: 'a', skill: 'memory', daily: true }, { id: 'b', skill: 'memory', daily: true }];
-  assert.deepEqual(C.buildPlan(ex, { a: { last: '2026-01-02' }, b: { last: '2026-01-01' } }, 3, C.makeRng(1)), ['recall', 'b']);
 });
 
 test('backups are validated before import', () => {
@@ -180,26 +164,16 @@ test('backups are validated before import', () => {
   for (const bad of [null, [], {}, { ...s, xp: 'lots' }, { ...s, cards: [{}] }, { ...s, days: { nope: {} } }, { ...s, palace: [] }]) assert.equal(validState(bad), false);
 });
 
-test('session length changes the plan', () => {
-  const ex = ['memory', 'calculation', 'logic', 'discernment', 'focus'].flatMap((skill) => [1, 2].map((n) => ({ id: skill + n, skill, daily: true })));
-  const plan = (length) => C.buildPlan(ex, {}, 0, C.makeRng(1), { length, focus: 'logic' });
-  assert.equal(plan('standard').length, 5);
-  assert.equal(plan('short').length, 3);
-  assert.ok(plan('short').some((id) => id.startsWith('logic')));
-  assert.ok(plan('short').some((id) => id.startsWith('focus')));
-  assert.equal(plan('long').filter((id) => id.startsWith('logic')).length, 2);
-});
-
 test('baseline sets sensible levels and goals stay reachable', () => {
-  const weak = { day: '2026-01-01', digits: 3, calc: 0, logic: 0, judgement: 0, focus: 0 };
-  const strong = { day: '2026-01-01', digits: 20, calc: 40, logic: 6, judgement: 4, focus: 100 };
+  const weak = { day: '2026-01-01', digits: 3, calc: 0, focus: 0 };
+  const strong = { day: '2026-01-01', digits: 20, calc: 40, focus: 100 };
   assert.ok(Object.values(C.startLevels(weak)).every((v) => v === 1));
   const a = C.startLevels(weak), b = C.startLevels(strong);
   for (const k of Object.keys(a)) assert.ok(b[k] >= a[k] && b[k] <= 12);
   for (const c of [weak, strong]) for (let m = 1; m <= 12; m++) {
     const t = C.monthTargets([c], m);
-    assert.ok(t.digits <= 20 && t.logic <= 6 && t.judgement <= 4 && t.focus <= 100);
-    for (const k of ['logic', 'judgement', 'focus']) assert.ok(t[k] >= c[k]);
+    assert.ok(t.digits <= 20 && t.focus <= 100);
+    assert.ok(t.focus >= c.focus);
   }
   assert.equal(C.planMonth('2026-01-01', '2026-01-30'), 1);
   assert.equal(C.planMonth('2026-01-01', '2026-01-31'), 2);
@@ -226,7 +200,7 @@ test('spoken answers are understood', () => {
 test('report: weak spots need evidence, and name the right thing', () => {
   const ex = ['a', 'b', 'c'].map((id) => ({ id, name: id.toUpperCase(), rated: true }));
   const rec = (level, score, last = '2026-02-01', n = 5) => ({ level, start: 1, plays: n, last, history: Array.from({ length: n }, (_, i) => ['2026-02-01', level - (n - i) * 0.2, score]) });
-  const run = (r, d = {}, c = {}) => C.weakSpots(ex, r, d, c, '2026-02-01');
+  const run = (r, d = {}, list = ex) => C.weakSpots(list, r, d, '2026-02-01');
   assert.deepEqual(run({}), { spots: [], enough: false });
   assert.deepEqual(run({ a: rec(5, 0.8), b: rec(5, 0.8), c: rec(5, 0.8) }), { spots: [], enough: true });
   assert.equal(run({ a: rec(5, 0.4), b: rec(5, 0.8), c: rec(5, 0.8) }).spots[0].id, 'a');
@@ -234,7 +208,8 @@ test('report: weak spots need evidence, and name the right thing', () => {
   assert.match(run({ a: rec(5, 0.8, '2026-01-10') }).spots[0].why, /22 days/);
   assert.equal(run({}, { 'sprint:pct': { n: 10, right: 4 } }).spots[0].title, 'Percentages');
   assert.equal(run({}, { 'sprint:pct': { n: 3, right: 0 } }).spots.length, 0);
-  assert.equal(run({}, {}, { 90: { n: 12, right: 7 } }).spots[0].title, 'Overconfidence');
+  // Optional extras are never called weak spots.
+  assert.equal(run({ a: rec(5, 0.2) }, { 'a:x': { n: 20, right: 1 } }, [{ ...ex[0], extra: true }]).spots.length, 0);
 });
 
 test('report: skill trend averages its exercises from their starting levels', () => {
@@ -244,13 +219,6 @@ test('report: skill trend averages its exercises from their starting levels', ()
 
 test('focus blocks lengthen with completed sessions', () => {
   assert.deepEqual([{}, { 10: 5 }, { 25: 1 }, { 25: 8 }].map(C.suggestFocus), [10, 25, 25, 50]);
-});
-
-test('facts marked wrong are never asked again', () => {
-  const r = C.makeRng(21), wrong = { Russia: 'wrong', Gold: 'wrong', Canada: 'ok' };
-  for (let i = 0; i < 3000; i++) assert.ok(C.genClaim(r, D.FACT_TABLES, wrong).facts.every((f) => wrong[f.name] !== 'wrong'));
-  const all = Object.fromEntries(D.FACT_TABLES.flatMap((t) => t.rows.map((x) => [x[0], 'wrong'])));
-  assert.throws(() => C.genClaim(r, D.FACT_TABLES, all));
 });
 
 test('number code: picture words spell their numbers, and every starter card has help', () => {
@@ -275,4 +243,60 @@ test('number code: picture words spell their numbers, and every starter card has
 test('every flaw offered has a plain meaning, and lesson links exist', () => {
   assert.deepEqual(Object.keys(D.FLAW_MEANINGS).sort(), [...D.FLAWS].sort());
   for (const t of Object.values(D.LESSON_FOR)) assert.ok(D.LESSONS.some((l) => l.title === t), t);
+});
+
+test('every session trains memory, calculation and focus, and never an extra', () => {
+  for (const [length, n] of [['short', 3], ['standard', 4], ['long', 6]]) for (let i = 0; i < 50; i++) {
+    const plan = C.buildPlan(EXERCISES, {}, 0, C.makeRng(i), { length });
+    assert.equal(plan.length, n); assert.equal(new Set(plan).size, n);
+    assert.deepEqual([...new Set(plan.map((id) => byId[id].skill))].sort(), Object.keys(D.SKILLS).sort());
+    assert.ok(plan.includes('breath') && plan.every((id) => !byId[id].extra));
+  }
+  assert.equal(C.buildPlan(EXERCISES, {}, 3, C.makeRng(1), { length: 'short' })[0], 'recall');
+  assert.ok(C.buildPlan(EXERCISES, { vault: { last: '2026-01-02' }, palace: { last: '2026-01-01' } }, 0, C.makeRng(1), { length: 'short' }).includes('palace'));
+  assert.ok(D.YEAR.every((x) => x.skill in D.SKILLS));
+});
+
+test('missed sums return after 1, 3, 7 and 16 days, then retire', () => {
+  let list = C.addMissed([], [{ text: '7 × 8', answer: 56 }, { text: '7 × 8', answer: 56 }], '2026-01-01');
+  assert.equal(list.length, 1);
+  assert.equal(C.dueSums(list, '2026-01-01').length, 0);
+  let day = '2026-01-01';
+  for (const gap of [1, 3, 7, 16]) {
+    day = C.addDays(day, gap);
+    assert.equal(C.dueSums(list, C.addDays(day, -1)).length, 0); assert.equal(C.dueSums(list, day).length, 1);
+    list = C.reviewSum(list, '7 × 8', true, day);
+  }
+  assert.deepEqual(list, []);
+  list = C.reviewSum([{ text: 'a', answer: 1, step: 2, due: day }], 'a', false, day);
+  assert.deepEqual([list[0].step, list[0].due], [0, C.addDays(day, 1)]);
+  assert.equal(C.addMissed([], Array.from({ length: 99 }, (_, i) => ({ text: `${i}`, answer: i })), day).length, 60);
+});
+
+test('breath sessions lengthen with practice', () => {
+  assert.deepEqual([{}, { 5: 10 }, { 10: 1 }, { 10: 10 }, { 13: 1 }].map(C.suggestBreath), [5, 10, 10, 13, 13]);
+});
+
+test('progress saved before the refocus loads with nothing lost', () => {
+  const { breathDone, missedSums, ...now } = freshState();
+  const play = { level: 4, start: 2, plays: 3, best: 8, last: '2026-12-24', history: [['2026-12-24', 4, 0.8]] };
+  const old = { ...now, xp: 900, calibration: { 80: { n: 10, right: 7 } }, factChecks: { Russia: 'ok' }, ex: { calibrate: play, vault: play },
+    checks: [{ day: '2026-12-24', digits: 7, calc: 12, logic: 4, judgement: 3, focus: 60 }],
+    days: { '2026-12-24': { plan: ['vault', 'calibrate', 'hold'], done: ['vault', 'calibrate'], xp: 80 } } };
+  assert.equal(validState(old), false);
+  const next = migrate(JSON.parse(JSON.stringify(old)));
+  assert.ok(validState(next));
+  assert.deepEqual(next.days['2026-12-24'].plan, ['vault', 'hold']);
+  for (const k of ['xp', 'cards', 'ex', 'checks', 'streak', 'calibration', 'factChecks']) assert.deepEqual(next[k], old[k]);
+  assert.deepEqual(migrate(next), next);
+  for (const bad of [null, [], 'x', { days: [] }]) assert.equal(validState(migrate(bad)), false);
+});
+
+test('every training exercise states its evidence, and never as clinical proof', () => {
+  for (const e of EXERCISES.filter((x) => !x.extra)) {
+    const r = D.RESEARCH[e.id];
+    assert.ok(r?.text && r.strength, e.id);
+    for (const x of r.sources) assert.match(x.url, /^https:\/\//);
+  }
+  assert.doesNotMatch(JSON.stringify(D.RESEARCH), /clinically proven/i);
 });

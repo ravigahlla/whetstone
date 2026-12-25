@@ -176,3 +176,5 @@ td + td, th + th { padding-left: 12px; }
 .code td strong, .code td small { display: block; }
 .facts dt { font-weight: 650; }
 .facts dd { margin: 0 0 12px; color: var(--soft); }
+.study { margin-bottom: 18px; }
+.study > strong { display: flex; justify-content: space-between; gap: 12px; }

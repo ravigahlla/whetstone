@@ -1,7 +1,7 @@
 import * as C from './core.js';
-import { SKILLS, LESSONS, LESSON_FOR, YEAR, FACT_TABLES, FLAW_MEANINGS } from './content.js';
-import { EXERCISES, byId, CONFIDENCE, NEW_PER_DAY, factCheck, codeHelp, flawHelp } from './exercises.js';
-import { load, save as persist, validState } from './store.js';
+import { SKILLS, EXTRA_SKILLS, LESSONS, LESSON_FOR, YEAR, RESEARCH, FLAW_MEANINGS } from './content.js';
+import { EXERCISES, byId, NEW_PER_DAY, codeHelp, flawHelp } from './exercises.js';
+import { load, save as persist, validState, migrate } from './store.js';
 import * as voice from './voice.js';
 import { h, s, put, meter, button, shareFile } from './ui.js';
 
@@ -21,12 +21,16 @@ const month = () => (state.start ? C.planMonth(state.start, today()) : 1);
 const checkDue = () => !state.checks.length || C.dayDiff(state.checks[state.checks.length - 1].day, today()) >= C.CHECK_EVERY;
 function getDay() {
   const key = today();
-  if (!state.days[key]) {
-    state.days[key] = { plan: C.buildPlan(EXERCISES, state.ex, dueCards(), Math.random, { length: state.length, focus: YEAR[month() - 1].skill }), done: [], xp: 0 };
+  const old = state.days[key];
+  // A session planned before the app narrowed to three skills is replanned if nothing has been done yet.
+  if (!old || (!old.done.length && old.plan.some((id) => byId[id]?.extra))) {
+    state.days[key] = { done: [], xp: 0, ...old, plan: C.buildPlan(EXERCISES, state.ex, dueCards(), Math.random, { length: state.length }) };
     save();
   }
   return state.days[key];
 }
+const skillName = (k) => SKILLS[k] || EXTRA_SKILLS[k];
+const minutesOf = (e) => (e.id === 'breath' ? C.suggestBreath(state.breathDone) : e.minutes);
 const levelOf = (id) => state.ex[id]?.level || 1;
 const inSkill = (skill) => EXERCISES.filter((e) => e.skill === skill && e.rated);
 const avgOf = (list, fn) => list.reduce((a, e) => a + fn(e), 0) / list.length;
@@ -35,7 +39,6 @@ const skillStart = (skill) => avgOf(inSkill(skill), (e) => state.ex[e.id]?.start
 
 // ---------- Badges ----------
 const total = (fn) => Object.values(state.ex).reduce((a, e) => a + fn(e), 0);
-const seenBy = (c) => state.calibration[c] || { n: 0, right: 0 };
 const BADGES = [
   ['first', 'First strokes', 'Finish a full daily session', () => Object.values(state.days).some((d) => d.bonus)],
   ['week', 'Seven days', 'Reach a 7-day streak', () => state.streak.best >= 7],
@@ -46,9 +49,9 @@ const BADGES = [
   ['palace12', 'Furnished palace', 'Place and recall 12 objects', () => (state.ex.palace?.best || 0) >= 12],
   ['sprint25', 'Quick hands', 'Solve 25 in one Number Sprint', () => (state.ex.sprint?.best || 0) >= 25],
   ['threeback', 'Three back', 'Pass Pairs Back at 3 steps', () => (state.ex.nback?.best || 0) >= 3],
-  ['honest', 'Well calibrated', 'Be right 72–88% of the time across 30 answers at 80%', () => { const b = seenBy(80); return b.n >= 30 && b.right / b.n >= 0.72 && b.right / b.n <= 0.88; }],
+  ['breath', 'Settled', 'Complete Steady Breath 30 times', () => (state.ex.breath?.plays || 0) >= 30],
   ['focus10', 'Ten focused hours', 'Spend 600 minutes in Deep Focus', () => state.focusMinutes >= 600],
-  ['even', 'Even edge', 'Raise all five skills to level 5', () => Object.keys(SKILLS).every((k) => skillLevel(k) >= 5)],
+  ['even', 'Even edge', 'Raise all three skills to level 5', () => Object.keys(SKILLS).every((k) => skillLevel(k) >= 5)],
   ['fivehundred', 'Five hundred', 'Complete 500 exercises', () => total((e) => e.plays) >= 500],
 ];
 function awardBadges() {
@@ -58,6 +61,8 @@ function awardBadges() {
 }
 
 // ---------- Running an exercise ----------
+const sourceLinks = (r) => r.sources.length > 0 && h('p', { class: 'hint' }, 'Read more: ', r.sources.map((x, i) => [i ? ', ' : '', h('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer' }, x.name)]));
+const researchHelp = (id) => { const r = RESEARCH[id]; return r && h('details', { class: 'facts' }, h('summary', {}, 'What the research says', h('small', {}, r.strength)), h('p', {}, r.text), sourceLinks(r)); };
 const lessonHelp = (id) => { const l = LESSONS.find((x) => x.title === LESSON_FOR[id]); return l && h('details', { class: 'facts' }, h('summary', {}, `How to: ${l.title}`), l.body.map((p) => h('p', {}, p))); };
 const codeDetails = () => h('details', { class: 'facts' }, h('summary', {}, 'How the number code works'), codeHelp());
 function openExercise(id, note) {
@@ -68,9 +73,9 @@ function openExercise(id, note) {
   put(main, h('div', { class: 'top' }, h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onclick: () => go(tab) }, '✕')),
     note && h('p', { class: 'note', role: 'status' }, note),
     h('h1', {}, ex.name),
-    h('p', { class: 'sub' }, `${SKILLS[ex.skill]}${ex.rated ? `, level ${level.toFixed(1)}` : ''}`),
+    h('p', { class: 'sub' }, `${skillName(ex.skill)}${ex.rated ? `, level ${level.toFixed(1)}` : ''}`),
     h('p', { class: 'lead' }, ex.how), h('p', { class: 'tip' }, h('strong', {}, 'Technique: '), ex.tip), start,
-    lessonHelp(id), (id === 'recall' || id === 'vault') && codeDetails(), id === 'flaws' && flawHelp(Object.keys(FLAW_MEANINGS)));
+    researchHelp(id), lessonHelp(id), (id === 'recall' || id === 'vault') && codeDetails(), id === 'flaws' && flawHelp(Object.keys(FLAW_MEANINGS)));
   scrollTo(0, 0);
 }
 async function runExercise(ex) {
@@ -158,14 +163,14 @@ function stone(rank) {
 
 // ---------- Screens ----------
 const exerciseRow = (e, done) => h('li', {}, h('button', { type: 'button', class: `row ${done ? 'done' : ''}`, onclick: () => openExercise(e.id) },
-  h('span', { class: 'tick', 'aria-hidden': 'true' }, done ? '✓' : ''), h('span', { class: 'grow' }, h('strong', {}, e.name), h('small', {}, e.what)), h('small', {}, done ? 'Done' : `${e.minutes} min`)));
+  h('span', { class: 'tick', 'aria-hidden': 'true' }, done ? '✓' : ''), h('span', { class: 'grow' }, h('strong', {}, e.name), h('small', {}, e.what)), h('small', {}, done ? 'Done' : `${minutesOf(e)} min`)));
 
 function screenToday() {
   const day = getDay(), key = today();
   const next = day.plan.find((id) => !day.done.includes(id));
   const streak = C.liveStreak(state.streak, key);
   const left = C.STREAK_MIN - day.done.length;
-  const minutes = day.plan.filter((id) => !day.done.includes(id)).reduce((a, id) => a + byId[id].minutes, 0);
+  const minutes = day.plan.filter((id) => !day.done.includes(id)).reduce((a, id) => a + minutesOf(byId[id]), 0);
   // The exercise left longest that hasn't been done today.
   const extra = EXERCISES.filter((e) => e.daily && !day.done.includes(e.id)).sort((a, b) => (state.ex[a.id]?.last || '').localeCompare(state.ex[b.id]?.last || ''))[0];
   const week = Array.from({ length: 7 }, (_, i) => C.addDays(key, i - 6));
@@ -181,8 +186,8 @@ function screenToday() {
       })),
       h('small', {}, left > 0 ? `${left} more ${left === 1 ? 'exercise keeps' : 'exercises keep'} your streak today.` : 'Today counts towards your streak.')),
     checkDue() && h('section', { class: 'panel' }, h('h2', {}, state.checks.length ? 'Your monthly check is due' : 'Start with a baseline'),
-      h('p', {}, state.checks.length ? 'Repeat the same five tasks to see how far you’ve come.' : 'Five short tasks set your starting levels and give your 12-month plan real numbers.'),
-      button('Take the check, about 8 min', () => openExercise('check'))),
+      h('p', {}, state.checks.length ? 'Repeat the same three tasks to see how far you’ve come.' : 'Three short tasks set your starting levels and give your 12-month plan real numbers.'),
+      button('Take the check, about 5 min', () => openExercise('check'))),
     h('ul', { class: 'list gap' }, h('li', {}, h('button', { type: 'button', class: 'row', onclick: () => go('plan') }, h('span', { class: 'grow' }, h('strong', {}, `Month ${month()} of 12: ${YEAR[month() - 1].title}`), h('small', {}, YEAR[month() - 1].real))))),
     h('h2', {}, 'Today’s session'),
     h('ul', { class: 'list' }, day.plan.map((id) => exerciseRow(byId[id], day.done.includes(id)))),
@@ -193,7 +198,7 @@ function screenToday() {
   ];
 }
 // ---------- The year ----------
-const MEASURES = [['digits', 'Digits remembered', ''], ['calc', 'Sums in 60 seconds', ''], ['logic', 'Logic', '/6'], ['judgement', 'Weighing evidence', '/4'], ['focus', 'Focus, 2 back', '%']];
+const MEASURES = [['digits', 'Digits remembered', ''], ['calc', 'Sums in 60 seconds', ''], ['focus', 'Focus, 2 back', '%']];
 function checkTable() {
   const { checks } = state, last = checks[checks.length - 1], goal = C.monthTargets(checks, month());
   return h('table', {}, h('thead', {}, h('tr', {}, ['', 'Baseline', 'Latest', 'Goal'].map((t) => h('th', {}, t)))),
@@ -209,7 +214,8 @@ function screenPlan() {
       h('p', {}, m.work), h('p', {}, h('strong', {}, 'In real life: '), m.real), h('p', {}, h('strong', {}, 'What to expect: '), m.expect)))];
 }
 const screenTrain = () => [h('h1', {}, 'Train'), Object.entries(SKILLS).map(([k, name]) => h('section', {}, h('h2', {}, name, h('small', {}, `Level ${skillLevel(k).toFixed(1)}`)),
-  h('ul', { class: 'list' }, EXERCISES.filter((e) => e.skill === k).map((e) => (e.id === 'recall' ? null : exerciseRow(e, false))))))];
+  h('ul', { class: 'list' }, EXERCISES.filter((e) => e.skill === k).map((e) => (e.id === 'recall' ? null : exerciseRow(e, false)))))),
+  h('section', {}, h('h2', {}, 'Extras'), h('p', { class: 'note' }, 'Logic and judgement puzzles for when you want them. They stay out of your daily session.'), h('ul', { class: 'list' }, EXERCISES.filter((e) => e.extra).map((e) => exerciseRow(e, false))))];
 
 function screenCards() {
   const due = dueCards();
@@ -232,7 +238,9 @@ function screenCards() {
 }
 let openLesson = null;
 const screenLearn = () => [h('h1', {}, 'Learn'), h('p', { class: 'lead' }, 'Technique is what separates trained minds from untrained ones. Read one, then use it today.'),
-  LESSONS.map((l) => h('details', { open: l.title === openLesson, id: l.title === openLesson ? 'lesson' : null }, h('summary', {}, l.title, h('small', {}, SKILLS[l.skill])), l.body.map((p) => h('p', {}, p))))];
+  h('details', {}, h('summary', {}, 'How strong is the evidence?'), h('p', {}, 'These methods have been tested in studies, mostly on healthy volunteers. That isn’t the same as a medical treatment being clinically proven, and some have much better support than others.'),
+    Object.entries(RESEARCH).map(([id, r]) => h('div', { class: 'study' }, h('strong', {}, byId[id].name, h('small', {}, r.strength)), h('p', {}, r.text), sourceLinks(r)))),
+  [...LESSONS].sort((a, b) => (a.skill in EXTRA_SKILLS) - (b.skill in EXTRA_SKILLS)).map((l) => h('details', { open: l.title === openLesson, id: l.title === openLesson ? 'lesson' : null }, h('summary', {}, l.title, h('small', {}, skillName(l.skill))), l.body.map((p) => h('p', {}, p))))];
 
 // key is a skill name or an exercise id
 function chart(key) {
@@ -261,33 +269,21 @@ function chart(key) {
   show(pts[pts.length - 1]);
   return [tip, svg, h('details', {}, h('summary', {}, 'Show as a table'), h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Date'), h('th', {}, 'Level'))), h('tbody', {}, [...pts].reverse().map((p) => h('tr', {}, h('td', {}, nice(p.d)), h('td', {}, p.level.toFixed(1)))))))];
 }
-// Everything you've checked, in a form you can send back to have the source list corrected.
-function factReport() {
-  const all = FACT_TABLES.flatMap((t) => t.rows.map((r) => ({ name: r[0], text: t.show(r) }))).filter((f) => state.factChecks[f.name]);
-  if (!all.length) return null;
-  const wrong = all.filter((f) => state.factChecks[f.name] === 'wrong');
-  const box = h('p', { role: 'status' });
-  const text = ['Whetstone fact checks', ...all.map((f) => `${state.factChecks[f.name] === 'ok' ? 'Confirmed' : 'WRONG'}: ${f.text}`)].join('\n');
-  return h('section', {}, h('h2', {}, 'Facts you’ve checked'), h('p', {}, `${all.length - wrong.length} confirmed, ${wrong.length} marked wrong and no longer used.`),
-    wrong.length > 0 && factCheck(state, wrong, save),
-    button('Copy the list', async () => { try { await navigator.clipboard.writeText(text); box.textContent = 'Copied. Paste it into a chat with Claude to have the list corrected.'; } catch { box.textContent = 'Copying isn’t allowed here.'; } }, 'btn quiet'), box);
-}
 let charted = 'memory';
 function screenProgress() {
-  const { spots, enough } = C.weakSpots(EXERCISES, state.ex, state.detail, state.calibration, today());
+  const { spots, enough } = C.weakSpots(EXERCISES, state.ex, state.detail, today());
   const trained = Array.from({ length: 30 }, (_, i) => C.addDays(today(), -i)).filter((d) => (state.days[d]?.done.length || 0) >= C.STREAK_MIN).length;
   const holder = h('div'), select = h('select', { id: 'which', onchange: () => { charted = select.value; put(holder, chart(charted)); } },
     h('optgroup', { label: 'Skills' }, Object.entries(SKILLS).map(([k, n]) => h('option', { value: k }, n))),
     h('optgroup', { label: 'Exercises' }, EXERCISES.filter((e) => e.rated).map((e) => h('option', { value: e.id }, e.name))));
   select.value = charted;
   put(holder, chart(charted));
-  const cal = CONFIDENCE.filter((c) => seenBy(c).n);
   const bests = EXERCISES.filter((e) => e.unit && state.ex[e.id]?.best);
   const file = h('input', { type: 'file', accept: '.json,application/json', id: 'restore', class: 'hide' });
   const msg = h('p', { role: 'status' });
   file.addEventListener('change', async () => {
     try {
-      const incoming = JSON.parse(await file.files[0].text());
+      const incoming = migrate(JSON.parse(await file.files[0].text()));
       if (!validState(incoming)) throw new Error('invalid');
       if (!confirm(`Replace everything on this phone with the backup (${incoming.xp.toLocaleString('en')} XP)? This can’t be undone.`)) return;
       state = incoming; save(); go('progress');
@@ -298,7 +294,7 @@ function screenProgress() {
     state.length = lengthSelect.value;
     if (!getDay().done.length) delete state.days[today()];
     save();
-  } }, [['short', 'Short: 3 skills, 10 to 12 min'], ['standard', 'Standard: 5 skills, 15 to 18 min'], ['long', 'Long: adds the month’s emphasis, about 20 min']].map(([v, t]) => h('option', { value: v }, t)));
+  } }, [['short', 'Short: from about 10 min'], ['standard', 'Standard: more memory, from about 14 min'], ['long', 'Long: more of everything, from about 18 min']].map(([v, t]) => h('option', { value: v }, t)));
   lengthSelect.value = state.length;
   const voiceBox = h('input', { type: 'checkbox', disabled: !voice.supported, onchange: () => { state.voice = voiceBox.checked; save(); } });
   voiceBox.checked = state.voice && voice.supported;
@@ -316,12 +312,9 @@ function screenProgress() {
       : h('p', { class: 'note' }, enough ? 'Nothing stands out right now. Your skills are moving together.' : 'Once you’ve played three exercises at least three times each, this will show what’s holding you back and how to work on it.'),
     h('h2', {}, 'Monthly check'),
     state.checks.length ? checkTable() : h('p', { class: 'note' }, 'Take the baseline check on Today to measure where you’re starting from.'),
-    state.checks.length > 1 && h('details', {}, h('summary', {}, 'All checks'), h('div', { class: 'wide' }, h('table', {}, h('thead', {}, h('tr', {}, ['Date', 'Digits', 'Sums', 'Logic', 'Evidence', 'Focus'].map((t) => h('th', {}, t)))), h('tbody', {}, state.checks.map((c) => h('tr', {}, [c.day, c.digits, c.calc, c.logic, c.judgement, `${c.focus}%`].map((v) => h('td', {}, String(v))))))))),
+    state.checks.length > 1 && h('details', {}, h('summary', {}, 'All checks'), h('div', { class: 'wide' }, h('table', {}, h('thead', {}, h('tr', {}, ['Date', 'Digits', 'Sums', 'Focus'].map((t) => h('th', {}, t)))), h('tbody', {}, state.checks.map((c) => h('tr', {}, [c.day, c.digits, c.calc, `${c.focus}%`].map((v) => h('td', {}, String(v))))))))),
     h('section', { class: 'panel' }, h('label', { for: 'which' }, 'Level over time'), select, holder),
     bests.length > 0 && h('section', {}, h('h2', {}, 'Personal bests'), h('table', {}, h('tbody', {}, bests.map((e) => h('tr', {}, h('td', {}, e.name), h('td', {}, `${state.ex[e.id].best} ${e.unit}`)))))),
-    h('section', {}, h('h2', {}, 'How well you know what you know'),
-      cal.length ? h('table', {}, h('thead', {}, h('tr', {}, ['You said', 'You were right', 'Answers'].map((t) => h('th', {}, t)))), h('tbody', {}, cal.map((c) => h('tr', {}, h('td', {}, `${c}%`), h('td', {}, `${Math.round((seenBy(c).right / seenBy(c).n) * 100)}%`), h('td', {}, String(seenBy(c).n))))))
-        : h('p', { class: 'note' }, 'Play How Sure? to see whether your confidence matches your results.')),
     h('section', {}, h('h2', {}, 'Badges'), h('ul', { class: 'badges' }, BADGES.map(([id, name, what]) => h('li', { class: state.badges[id] ? 'won' : '' }, h('strong', {}, state.badges[id] ? `✓ ${name}` : name), h('small', {}, what))))),
     h('details', {}, h('summary', {}, 'Your memory palace route'), h('p', {}, 'List 20 stops in the order you’d walk past them. Higher levels use more of them.'), h('ol', { class: 'stops' }, stops.map((i) => h('li', {}, i))),
       button('Save route', () => {
@@ -330,7 +323,6 @@ function screenProgress() {
         if (ok) { state.palace = next; save(); }
         palaceMsg.textContent = ok ? 'Route saved.' : 'Each stop needs its own name. Fill any gaps and remove repeats.';
       }), palaceMsg),
-    factReport(),
     h('section', { class: 'panel' }, h('h2', {}, 'Settings'), h('label', { for: 'length' }, 'Daily session'), lengthSelect,
       h('label', { class: 'check' }, voiceBox, 'Answer by voice'),
       h('p', {}, voice.supported ? 'Adds a Speak button to exercises that support it. Your phone may send the audio to Apple or Google to recognise it, and it may not work offline. Tapping always works.' : 'This browser doesn’t offer speech recognition, so answers are by tapping.')),
