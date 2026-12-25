@@ -6,8 +6,8 @@ export function freshState() {
   return {
     v: 1, xp: 0, days: {}, ex: {}, streak: { count: 0, last: null, freezes: 1, best: 0 },
     cards: STARTER_CARDS.map((c, i) => ({ ...c, id: `s${i}` })), nextCard: 1,
-    calibration: {}, seenArguments: [], palace: [...DEFAULT_PALACE], lastPalace: null, badges: {}, focusMinutes: 0, activeFocus: null,
-    checks: [], start: null, length: 'short', voice: false, detail: {}, focusDone: {}, factChecks: {},
+    seenArguments: [], palace: [...DEFAULT_PALACE], lastPalace: null, badges: {}, focusMinutes: 0, activeFocus: null,
+    checks: [], start: null, length: 'short', voice: false, detail: {}, focusDone: {}, breathDone: {}, missedSums: [],
   };
 }
 
@@ -22,16 +22,24 @@ export function validState(s) {
       && Array.isArray(e.history) && e.history.every((h) => Array.isArray(h) && day(h[0]) && num(h[1]) && num(h[2])))
     && isObj(s.streak) && num(s.streak.count) && num(s.streak.freezes) && num(s.streak.best) && (s.streak.last === null || day(s.streak.last))
     && Array.isArray(s.cards) && s.cards.every((c) => isObj(c) && typeof c.id === 'string' && typeof c.front === 'string' && typeof c.back === 'string' && (!c.seen || (day(c.due) && num(c.interval) && num(c.ease) && num(c.reps))))
-    && isObj(s.calibration) && Object.values(s.calibration).every((b) => isObj(b) && num(b.n) && num(b.right))
     && Array.isArray(s.seenArguments) && s.seenArguments.every(num)
     && Array.isArray(s.palace) && s.palace.length >= 20 && s.palace.every((p) => typeof p === 'string')
     && (s.lastPalace === null || (isObj(s.lastPalace) && Array.isArray(s.lastPalace.words) && Array.isArray(s.lastPalace.stops) && day(s.lastPalace.day)))
     && (s.activeFocus === null || (isObj(s.activeFocus) && num(s.activeFocus.start) && num(s.activeFocus.minutes) && num(s.activeFocus.drifts) && typeof s.activeFocus.task === 'string'))
-    && Array.isArray(s.checks) && s.checks.every((c) => isObj(c) && day(c.day) && ['digits', 'calc', 'logic', 'judgement', 'focus'].every((k) => num(c[k])))
+    && Array.isArray(s.checks) && s.checks.every((c) => isObj(c) && day(c.day) && ['digits', 'calc', 'focus'].every((k) => num(c[k])))
     && (s.start === null || day(s.start)) && ['short', 'standard', 'long'].includes(s.length) && typeof s.voice === 'boolean'
     && isObj(s.detail) && Object.values(s.detail).every((t) => isObj(t) && num(t.n) && num(t.right)) && isObj(s.focusDone) && Object.values(s.focusDone).every(num)
-    && isObj(s.factChecks) && Object.values(s.factChecks).every((x) => x === 'ok' || x === 'wrong')
+    && isObj(s.breathDone) && Object.values(s.breathDone).every(num)
+    && Array.isArray(s.missedSums) && s.missedSums.every((x) => isObj(x) && typeof x.text === 'string' && num(x.answer) && num(x.step) && day(x.due))
     && isObj(s.badges) && Object.values(s.badges).every(day);
+}
+
+// Brings older saved progress and backups up to date. Results from retired exercises are kept, not shown.
+export function migrate(s) {
+  if (!isObj(s)) return s;
+  const out = { breathDone: {}, missedSums: [], ...s };
+  if (isObj(s.days)) out.days = Object.fromEntries(Object.entries(s.days).map(([k, d]) => [k, isObj(d) && Array.isArray(d.plan) ? { ...d, plan: d.plan.filter((id) => id !== 'calibrate') } : d]));
+  return out;
 }
 
 export function load() {
@@ -39,7 +47,7 @@ export function load() {
   try { raw = localStorage.getItem(KEY); } catch { /* storage blocked */ }
   if (!raw) return freshState();
   try {
-    const s = JSON.parse(raw);
+    const s = migrate(JSON.parse(raw));
     if (validState(s)) return s;
   } catch { /* fall through */ }
   // Never overwrite data we couldn't read: set it aside first.

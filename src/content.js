@@ -2,8 +2,10 @@
 import { codeSounds } from './core.js';
 
 export const SKILLS = {
-  memory: 'Memory', calculation: 'Calculation', logic: 'Logic', discernment: 'Discernment', focus: 'Focus',
+  memory: 'Memory', calculation: 'Calculation', focus: 'Focus',
 };
+// Optional exercises, kept out of daily sessions, the monthly check and the year plan.
+export const EXTRA_SKILLS = { logic: 'Logic', discernment: 'Discernment' };
 
 export const WORDS = `anchor apple arrow axe balloon banjo barrel basket bell bicycle blanket bottle bread bridge broom bucket butterfly cactus camel camera candle cannon canoe carpet castle cherry chimney clock coin compass crown cushion diamond dolphin donkey dragon drum eagle elephant envelope feather fiddle flag flute fork fountain frog giraffe glove goat guitar hammer harp hat helmet honey horse icicle jacket jug kettle key kite ladder lamp lemon lion lobster magnet mask mirror monkey moon mushroom needle octopus onion orange owl paintbrush parrot peach peacock pencil penguin piano pillow pineapple pirate pumpkin rabbit rainbow ribbon robot rocket rope saddle sandwich scarf scissors shell shield skeleton snail snake spider spoon statue suitcase sword telescope tent tiger toaster tomato torch tractor train trumpet turtle umbrella vase violin volcano wagon walnut whale whistle wizard zebra`.split(' ');
 
@@ -33,26 +35,6 @@ export const EVIDENCE = [
   { base: (p) => `${p} of the parts from a factory are cracked.`, hit: (p) => `A scanner beeps for ${p} of cracked parts`, fa: (p) => `and for ${p} of sound parts.`, ask: 'The scanner beeps. How likely is it that the part is cracked?' },
   { base: (p) => `${p} of job applicants would excel in a role.`, hit: (p) => `${p} of those who would excel pass a screening task`, fa: (p) => `and so do ${p} of everyone else.`, ask: 'An applicant passes. How likely are they to excel?' },
   { base: (p) => `${p} of incoming messages are scams.`, hit: (p) => `A filter catches ${p} of scams`, fa: (p) => `and mislabels ${p} of genuine messages.`, ask: 'A message is labelled a scam. How likely is it to be one?' },
-];
-
-const year = (y) => (y < 0 ? `${-y} BC` : y < 1000 ? `AD ${y}` : String(y));
-const ratioApart = (gap) => (a, b) => Math.max(a, b) / Math.min(a, b) >= gap;
-export const FACT_TABLES = [
-  {
-    claim: (a, b) => `${a} came before ${b}.`, truth: (a, b) => a < b, distinct: (a, b) => a !== b,
-    show: ([n, y]) => `${n}: ${year(y)}`,
-    rows: [['The assassination of Julius Caesar', -44], ['The destruction of Pompeii', 79], ['The crowning of Charlemagne as emperor', 800], ['The Norman conquest of England', 1066], ['Genghis Khan’s founding of the Mongol Empire', 1206], ['The sealing of Magna Carta', 1215], ['The Black Death’s arrival in Europe', 1347], ['The fall of Constantinople', 1453], ['Columbus’s first voyage to the Americas', 1492], ['Luther’s Ninety-five Theses', 1517], ['The Spanish Armada', 1588], ['The Mayflower’s voyage', 1620], ['The founding of Harvard', 1636], ['The Great Fire of London', 1666], ['The publication of Newton’s Principia', 1687], ['The founding of the Bank of England', 1694], ['The great Lisbon earthquake', 1755], ['The US Declaration of Independence', 1776], ['The storming of the Bastille', 1789], ['The Battle of Waterloo', 1815], ['The publication of Frankenstein', 1818], ['The premiere of Beethoven’s Ninth', 1824], ['The discovery of Neptune', 1846], ['The publication of On the Origin of Species', 1859], ['The start of the US Civil War', 1861], ['The Meiji Restoration', 1868], ['The opening of the Suez Canal', 1869], ['Bell’s telephone patent', 1876], ['The eruption of Krakatoa', 1883], ['The completion of the Eiffel Tower', 1889], ['The first modern Olympics', 1896], ['The Wright brothers’ first powered flight', 1903], ['Einstein’s special relativity paper', 1905], ['The sinking of the Titanic', 1912], ['The opening of the Panama Canal', 1914], ['The Russian October Revolution', 1917], ['The discovery of penicillin', 1928], ['The discovery of Pluto', 1930], ['The opening of the Golden Gate Bridge', 1937], ['The founding of the United Nations', 1945], ['Indian independence', 1947], ['The first ascent of Everest', 1953], ['The launch of Sputnik 1', 1957], ['The first human heart transplant', 1967], ['The first Moon landing', 1969], ['The Chernobyl disaster', 1986], ['The fall of the Berlin Wall', 1989], ['The launch of the Hubble telescope', 1990], ['The birth of Dolly the sheep', 1996], ['The launch of Wikipedia', 2001], ['The release of the first iPhone', 2007]],
-  },
-  {
-    claim: (a, b) => `${a} has a larger area than ${b}.`, truth: (a, b) => a > b, distinct: ratioApart(1.15),
-    show: ([n, k]) => `${n}: about ${k.toLocaleString('en')},000 km²`,
-    rows: [['Russia', 17098], ['Canada', 9985], ['China', 9597], ['Brazil', 8516], ['Australia', 7692], ['India', 3287], ['Argentina', 2780], ['Kazakhstan', 2725], ['Algeria', 2382], ['DR Congo', 2345], ['Mexico', 1964], ['Indonesia', 1905], ['Libya', 1760], ['Iran', 1648], ['Mongolia', 1564], ['Peru', 1285], ['Chad', 1284], ['Niger', 1267], ['Angola', 1247], ['South Africa', 1221], ['Colombia', 1142], ['Ethiopia', 1104], ['Egypt', 1002], ['Tanzania', 947], ['Nigeria', 924], ['Turkey', 784], ['Chile', 756], ['Zambia', 753], ['Ukraine', 604], ['Madagascar', 587], ['Kenya', 580], ['Thailand', 513], ['Spain', 506], ['Sweden', 450], ['Japan', 378], ['Germany', 358], ['Vietnam', 331], ['Poland', 313], ['Italy', 301], ['New Zealand', 268], ['The United Kingdom', 244], ['Ghana', 239], ['Greece', 132], ['Iceland', 103], ['Portugal', 92]],
-  },
-  {
-    claim: (a, b) => `${a} has a higher atomic number than ${b}.`, truth: (a, b) => a > b, distinct: (a, b) => a !== b,
-    show: ([n, z]) => `${n}: ${z}`,
-    rows: [['Hydrogen', 1], ['Helium', 2], ['Lithium', 3], ['Carbon', 6], ['Nitrogen', 7], ['Oxygen', 8], ['Fluorine', 9], ['Neon', 10], ['Sodium', 11], ['Magnesium', 12], ['Aluminium', 13], ['Silicon', 14], ['Phosphorus', 15], ['Sulfur', 16], ['Chlorine', 17], ['Argon', 18], ['Potassium', 19], ['Calcium', 20], ['Titanium', 22], ['Chromium', 24], ['Iron', 26], ['Nickel', 28], ['Copper', 29], ['Zinc', 30], ['Arsenic', 33], ['Bromine', 35], ['Silver', 47], ['Tin', 50], ['Iodine', 53], ['Tungsten', 74], ['Platinum', 78], ['Gold', 79], ['Mercury', 80], ['Lead', 82], ['Radium', 88], ['Uranium', 92]],
-  },
 ];
 
 export const SOUND = 'No major flaw';
@@ -223,17 +205,19 @@ export const LESSONS = [
     '1% have a condition; a test catches 90% and wrongly flags 9%. Of 10,000 people, 100 have it and 90 are caught. Of the 9,900 without it, 891 are flagged.',
     'So 90 of 981 positives are real: about 9%. When something is rare, most alarms are false.',
   ] },
-  { title: 'Know how sure you are', skill: 'discernment', body: [
-    'Good judgement includes knowing when you might be wrong. If you say 80%, you should be right about eight times in ten.',
-    'Before settling on a number, name one reason you could be wrong. That alone cuts overconfidence.',
-    'Try it outside the app: write down real predictions with a percentage, then check them later.',
-  ] },
   { title: 'Five questions for any claim', skill: 'discernment', body: [
     '1. Compared with what? A number means little without a baseline.',
     '2. Who is missing from the sample?',
     '3. What else could explain it: chance, a shared cause, or the reverse direction?',
     '4. What would I expect to see if it were false?',
     '5. Would I accept this evidence if I disliked the conclusion?',
+  ] },
+  { title: 'Train your attention with your breath', skill: 'focus', body: [
+    'Sit upright and comfortable. Breathe normally and put your attention on the feeling of each breath.',
+    'Count each breath out, from 1 to 10, then start again at 1.',
+    'Your mind will wander. When you notice, tap the button and go back to 1. That moment of noticing is the exercise, so a wandering mind is not a failure.',
+    'Start with 5 minutes a day. One trial used 13 minutes a day and saw gains at eight weeks, not four, so give it time.',
+    'If it makes you anxious or distressed, stop. Deep Focus is a fine alternative.',
   ] },
   { title: 'Protect your attention', skill: 'focus', body: [
     'Put the phone face down or in another room, close spare tabs, and choose one task with a clear finish line.',
@@ -243,9 +227,9 @@ export const LESSONS = [
   ] },
   { title: 'What training can and can’t do', skill: 'focus', body: [
     'You get better at what you practise. Scores in Pairs Back or number sprints will climb, but research finds that such gains mostly stay close to the task. They are not proof of a higher IQ.',
-    'What carries over best is technique: memory palaces, spaced recall, mental arithmetic methods, checking base rates and stating your confidence. Whetstone is built around these.',
-    'Use them on real things. Memorise a talk, estimate the bill, question a headline.',
-    'Sleep and regular exercise support memory and attention too. Don’t trade them for screen time here.',
+    'What carries over best is technique: memory palaces, spaced recall and mental arithmetic methods. Whetstone is built around these.',
+    'Use them on real things. Memorise a talk, estimate the bill, learn the names in the room.',
+    'Regular physical exercise gives small gains in memory and thinking in pooled trials, and sleep matters too. Don’t trade either for screen time here.',
   ] },
 ];
 
@@ -255,20 +239,34 @@ export const YEAR = [
   m('Lay the foundations', 'memory', 'Train daily, learn the ten Major System sounds in Cards, and fix your own palace route in Progress.', 'Memorise a 10-item shopping list with your palace.', 'Scores jump quickly. Much of that is getting used to the tasks, so don’t read too much into it yet.'),
   m('Numbers into pictures', 'memory', 'Learn the picture cards for 1 to 20 and use them in Number Vault.', 'Learn three phone numbers by heart.', 'It may feel slower than repeating digits in your head. That dip is normal, and it passes as the pictures become automatic.'),
   m('Fluent arithmetic', 'calculation', 'Work left to right in every Number Sprint. Read the two calculation lessons and use one shortcut a day.', 'Work out every bill and discount before you see the total.', 'Everyday sums start to feel quick, and you reach for the calculator less.'),
-  m('What really follows', 'logic', 'Look for a counterexample before every Deduction answer. Read both logic lessons.', 'Once a week, write out an argument from the news as premises and a conclusion.', 'You begin to notice when a conclusion merely sounds right.'),
-  m('Weigh the evidence', 'discernment', 'Picture 10,000 cases in every evidence question. Play How Sure? often enough to fill your table.', 'Write down ten predictions with a percentage, and check them later.', 'Your 90% answers should start to be right nearly nine times in ten.'),
-  m('Guard your attention', 'focus', 'Add three Deep Focus sessions a week. Use the suggested length, which grows as you do.', 'Keep your phone in another room for one work block a day.', 'Halfway: progress is slower now and scores vary by day. Compare monthly checks, not single sessions.'),
+  m('Steady attention', 'focus', 'Do Steady Breath every day and move to 10 minutes once 5 feels settled.', 'Once a day, do one routine task with your full attention and no phone.', 'Your mind will still wander. You should start to notice it sooner, which is the skill.'),
   m('Names and people', 'memory', 'Make a card for everyone you meet, using a picture that links name and face.', 'Learn the names of ten people you see but don’t know.', 'Names stick because you now pay attention at the moment you hear them.'),
-  m('Argue with yourself', 'discernment', 'Name the flaw in Flaw Finder before looking at the options.', 'Take one opinion you hold and write the strongest case against it.', 'You catch weak arguments sooner, including your own.'),
+  m('Guard your attention', 'focus', 'Add three Deep Focus sessions a week. Use the suggested length, which grows as you do.', 'Keep your phone in another room for one work block a day.', 'Halfway: progress is slower now and scores vary by day. Compare monthly checks, not single sessions.'),
+  m('Bigger numbers', 'calculation', 'Clear your missed sums every time they come back. Practise the shortcut behind each one.', 'Work out percentages, tips and unit prices in your head while you shop.', 'Two-digit multiplication stops feeling out of reach, even if it stays slow.'),
+  m('Remember what you read', 'memory', 'After each article or chapter, close it and make three cards from memory.', 'Tell someone the main points of something you read a week ago.', 'You keep far more of what you read, because you now recall it instead of rereading it.'),
   m('Speak without notes', 'memory', 'Fill your whole 20-stop route. Walk back through old palaces the next day.', 'Give a five-minute talk from memory, one idea per stop.', 'Twenty items in order becomes realistic if you’ve used your palace regularly.'),
   m('Speed under pressure', 'calculation', 'Chase accuracy first, then pace, in Number Sprint and Quick Estimate.', 'Estimate five real quantities a week, then look them up.', 'Gains come in small steps. Holding accuracy as problems get harder is real progress.'),
-  m('Harder reasoning', 'logic', 'Solve Finish Order without writing anything down.', 'Before a big decision, list your assumptions and what would change your mind.', 'You hold more pieces in mind on puzzles you’ve practised. New kinds of problem still take effort.'),
-  m('Put it all together', 'focus', 'Choose the exercises that help you most and use longer Deep Focus sessions on one project.', 'Learn a subject in 30 days: cards for facts, a palace for structure, focus blocks for practice.', 'Compare your final check with your baseline. The techniques are yours to keep if you go on using them.'),
+  m('Longer, deeper focus', 'focus', 'Build up to 13 minutes of Steady Breath and one 50-minute Deep Focus session a week.', 'Finish one demanding task a week in a single sitting.', 'Long sessions feel less daunting. Tired days will still be harder.'),
+  m('Put it all together', 'memory', 'Use all three skills on one project: cards and a palace to learn it, focus sessions to practise it.', 'Learn a subject in 30 days and explain it to someone without notes.', 'Compare your final check with your baseline. The techniques are yours to keep if you go on using them.'),
 ];
+
+// What published research says about each method, checked on 25 December 2026. Keep the limits in.
+const paper = (name, url) => ({ name, url });
+export const RESEARCH = {
+  recall: { strength: 'Strong', text: 'Testing yourself and spacing it out were the two techniques rated most useful in a major review of ten. Pooled studies agree that spreading practice out beats cramming.', sources: [paper('Dunlosky and colleagues, summary', 'https://www.psychologicalscience.org/news/releases/which-study-strategies-make-the-grade.html')] },
+  palace: { strength: 'Good', text: 'Pooled trials find that people using this method recall clearly more than people who repeat the words. In one study, beginners did 40 half-hour sessions over six weeks and kept their gains four months later. Many of the trials are small or poorly controlled.', sources: [paper('Pooled trials, 2025', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12514325/'), paper('Six-week training study, 2017', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC5439266')] },
+  vault: { strength: 'Promising', text: 'Small studies have trained people to remember long numbers by turning digits into words. We couldn’t confirm how well the number code works on its own, so treat it as promising, not proven.', sources: [paper('Training study, 1987', 'https://publishup.uni-potsdam.de/files/3846/1987_mnemonic.pdf')] },
+  sprint: { strength: 'Moderate', text: 'Mixing problem types and spacing out practice both help people learn maths. Most of these studies are with school pupils and students, not adults training mental arithmetic. That is why sums are mixed here and missed ones come back days later.', sources: [paper('Pooled studies of mixed practice, 2019', 'https://pubmed.ncbi.nlm.nih.gov/31556629/')] },
+  estimate: { strength: 'Limited', text: 'We found no good trials of estimation training in adults. It is here because it is useful, and because it catches slips in exact answers.', sources: [] },
+  breath: { strength: 'Small but real', text: 'Across 111 trials, mindfulness training improved sustained attention, and studies of healthy adults find small gains. In one trial of 42 beginners, 13 minutes a day improved attention and memory after eight weeks, but not after four.', sources: [paper('111 pooled trials', 'https://pubmed.ncbi.nlm.nih.gov/37578065/'), paper('13 minutes a day trial', 'https://pubmed.ncbi.nlm.nih.gov/30153464/')] },
+  nback: { strength: 'Mostly this task', text: 'People get better at this task and ones like it. Reviews that compare it with other activities find no convincing gains in intelligence or everyday thinking, so it isn’t part of the Short or Standard session.', sources: [paper('Review of 87 publications, 2016', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4968033')] },
+  hold: { strength: 'A test, not a treatment', text: 'Researchers use this task to measure attention. We found no good evidence that practising it improves attention elsewhere.', sources: [] },
+  deep: { strength: 'Practical', text: 'This is real work with fewer distractions, not a proven treatment. Its value is the work you get done and the habit of returning to it.', sources: [] },
+};
 
 // The lesson that helps most with each exercise.
 export const LESSON_FOR = {
   vault: 'Turn numbers into pictures', palace: 'Build a memory palace', sprint: 'Multiplication shortcuts', estimate: 'Calculate from left to right',
   deduction: 'The four conditional moves', ordering: 'Hunt for the counterexample', flaws: 'Five questions for any claim',
-  calibrate: 'Know how sure you are', evidence: 'Think in 10,000 people', nback: 'Protect your attention', hold: 'Protect your attention', deep: 'Protect your attention',
+  breath: 'Train your attention with your breath', evidence: 'Think in 10,000 people', nback: 'Protect your attention', hold: 'Protect your attention', deep: 'Protect your attention',
 };

@@ -2,16 +2,20 @@
 
 **For:** one person, on their own iPhone, at least 10 minutes a day.
 
-**Goal:** steady, measurable improvement in memory, calculation, logic, discernment and focus, with techniques that are useful outside the app.
+**Goal:** steady, measurable improvement in memory, calculation and focus, using methods with published evidence behind them and techniques that are useful outside the app.
 
 ## What it does
 
-- **Daily session.** Short (3 skills, the default), Standard (5) or Long. It always includes a focus drill and favours whatever has been left longest.
+- **Daily session.** Short (the default), Standard or Long. Each has memory, calculation and Steady Breath, and favours whatever has been left longest. Long adds a focus drill.
 - **Adaptive levels.** Every exercise runs from level 1 to 20 and balances at about 75% success.
-- **Baseline and monthly check.** The same five tasks each time set starting levels and measure change.
+- **Baseline and monthly check.** The same three tasks each time set starting levels and measure change.
 - **12-month plan.** One emphasis, one real-life challenge and score goals each month.
 - **Report.** Levels against the starting point, trends, monthly checks, weak spots and what to do about them.
 - **Cards.** Spaced recall for the user's own material.
+- **Steady Breath.** Breath counting that grows from 5 to 10 to 13 minutes.
+- **Missed sums.** Sums answered wrongly return after 1, 3, 7 and 16 days.
+- **Research notes.** Each exercise says how strong its evidence is, including when it’s weak.
+- **Extras.** Optional logic and discernment puzzles, outside sessions, checks and plans.
 - **Deep Focus.** Timed work that grows from 10 to 25 to 50 minutes.
 - **Motivation.** XP, whetstone grits as ranks, streaks with freezes, badges.
 
