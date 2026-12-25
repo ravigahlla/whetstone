@@ -47,11 +47,11 @@ export function button(label, onclick, cls = 'btn') { return h('button', { type:
 export const press = (signal, el) => until(signal, (done) => { el.addEventListener('click', done, { once: true }); });
 
 // Shows options, marks the choice, explains it, and waits for Continue. Resolves with the choice.
-export async function choose(ctx, { head, body, options, answer, why }) {
+export async function choose(ctx, { head, body, options, answer, why, help }) {
   const { stage, signal } = ctx;
   const buttons = options.map((o) => h('button', { type: 'button', class: 'option' }, o));
   const after = h('div', { class: 'after', 'aria-live': 'polite' });
-  put(stage, head && h('p', { class: 'count' }, head), h('div', { class: 'prompt' }, body), h('div', { class: 'options' }, buttons), after);
+  put(stage, head && h('p', { class: 'count' }, head), h('div', { class: 'prompt' }, body), h('div', { class: 'options' }, buttons), after, help);
   const i = await until(signal, (done) => { buttons.forEach((b, k) => b.addEventListener('click', () => done(k), { once: true }));
     return voice.hear((text) => { const k = matchOption(text, options); if (k >= 0) done(k); });
   });

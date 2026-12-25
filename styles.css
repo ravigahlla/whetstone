@@ -170,3 +170,9 @@ td + td, th + th { text-align: right; }
 a { color: var(--accent); }
 td + td, th + th { padding-left: 12px; }
 .spots .link { padding: 0; }
+.why { margin-top: 14px; }
+.code th { width: 34px; font-size: 22px; font-weight: 700; color: var(--ink); vertical-align: top; }
+.code td { text-align: left; }
+.code td strong, .code td small { display: block; }
+.facts dt { font-weight: 650; }
+.facts dd { margin: 0 0 12px; color: var(--soft); }

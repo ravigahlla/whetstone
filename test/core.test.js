@@ -252,3 +252,27 @@ test('facts marked wrong are never asked again', () => {
   const all = Object.fromEntries(D.FACT_TABLES.flatMap((t) => t.rows.map((x) => [x[0], 'wrong'])));
   assert.throws(() => C.genClaim(r, D.FACT_TABLES, all));
 });
+
+test('number code: picture words spell their numbers, and every starter card has help', () => {
+  const cards = freshState().cards;
+  for (const c of cards) {
+    const help = D.cardHelp(c);
+    assert.ok(help?.why && help.hint, c.front);
+    const n = c.front.match(/(\d+)\?$/)[1];
+    if (help.kind === 'picture') {
+      assert.equal(C.codeSounds(c.back).map((x) => x[1]).join(''), n, c.back);
+      assert.doesNotMatch(help.hint, new RegExp(`\\b${c.back}\\b`, 'i'));
+    } else {
+      // The table and the card must teach the same sounds, and the spelling rule must agree.
+      for (const x of D.NUMBER_CODE[n][0].split(', ')) { assert.match(c.back, new RegExp(`\\b${x}\\b`)); assert.equal(C.codeSounds(x)[0][1], Number(n)); }
+    }
+  }
+  assert.equal(cards.filter((c) => D.cardHelp(c).kind === 'sound').length, 10);
+  assert.equal(D.cardHelp({ id: 'u1', front: 'Picture for 4?', back: 'Mine' }), null);
+  for (const [word, n] of [['moon', '32'], ['tyre', '14'], ['ball', '955']]) assert.equal(C.codeSounds(word).map((x) => x[1]).join(''), n);
+});
+
+test('every flaw offered has a plain meaning, and lesson links exist', () => {
+  assert.deepEqual(Object.keys(D.FLAW_MEANINGS).sort(), [...D.FLAWS].sort());
+  for (const t of Object.values(D.LESSON_FOR)) assert.ok(D.LESSONS.some((l) => l.title === t), t);
+});

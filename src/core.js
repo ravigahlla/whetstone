@@ -586,3 +586,8 @@ export function weakSpots(exercises, records, detail, calibration, today) {
   }
   return { spots: found.sort((a, b) => b.weight - a.weight).slice(0, 4), enough: played.length >= 3 };
 }
+
+// ---------- Number code (Major System) ----------
+// The coded sounds in one of our picture words, by spelling: 'tyre' gives [['t', 1], ['r', 4]].
+const CODE = { s: 0, z: 0, t: 1, d: 1, n: 2, m: 3, r: 4, l: 5, sh: 6, ch: 6, j: 6, ck: 7, k: 7, c: 7, g: 7, f: 8, v: 8, p: 9, b: 9 };
+export const codeSounds = (word) => (word.toLowerCase().replace(/mb$/, 'm').match(/sh|ch|ck|[a-z]/g) || []).filter((x) => x in CODE).map((x) => [x, CODE[x]]);

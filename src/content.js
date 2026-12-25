@@ -1,4 +1,5 @@
 // Words, facts, arguments and lessons.
+import { codeSounds } from './core.js';
 
 export const SKILLS = {
   memory: 'Memory', calculation: 'Calculation', logic: 'Logic', discernment: 'Discernment', focus: 'Focus',
@@ -107,6 +108,26 @@ export const ARGUMENTS = [
   ['Our sample was 40 people, so this result is only a hint. We should run a larger study before changing anything.', SOUND, 'A small sample is named as a limit, and the conclusion fits it.', []],
 ];
 export const FLAWS = [...new Set(ARGUMENTS.map((a) => a[1]))];
+export const FLAW_MEANINGS = {
+  'Correlation taken as cause': 'Two things happen together, so one is assumed to cause the other.',
+  'Survivorship bias': 'Only the successes are counted, because the failures are out of sight.',
+  'Selection bias': 'The people or cases looked at aren’t typical of the group being described.',
+  'Sample too small': 'A broad claim rests on very few cases.',
+  'Attacking the person': 'It criticises who is speaking instead of what they said.',
+  'Straw man': 'It swaps someone’s claim for a weaker or more extreme one, then attacks that.',
+  'False dilemma': 'It offers only two choices when there are others.',
+  'Circular reasoning': 'The conclusion is used as its own support.',
+  'Slippery slope': 'One step is said to lead to disaster, with no evidence for the steps between.',
+  'Weak authority': 'It relies on someone with no real expertise in the subject.',
+  'Appeal to popularity': 'It says something is true or good because many people believe or use it.',
+  'Sunk cost': 'Past spending is used as the reason to carry on.',
+  'Regression to the mean': 'An extreme result drifts back towards average, and something else gets the credit.',
+  'Gambler’s fallacy': 'It expects independent chance events to even out.',
+  'Cherry-picking': 'It shows only the evidence that fits.',
+  'Can’t be tested': 'No possible result could count against the claim.',
+  'Appeal to nature': 'It says something is good or safe because it is natural.',
+  [SOUND]: 'The conclusion fits the reasons given.',
+};
 
 const card = (front, back) => ({ front, back });
 export const STARTER_CARDS = [
@@ -123,6 +144,33 @@ export const STARTER_CARDS = [
   ...[['1', 'tie'], ['2', 'Noah'], ['3', 'ma'], ['4', 'rye'], ['5', 'law'], ['6', 'shoe'], ['7', 'cow'], ['8', 'ivy'], ['9', 'bee'], ['10', 'toes'], ['11', 'tot'], ['12', 'tin'], ['13', 'tomb'], ['14', 'tyre'], ['15', 'towel'], ['16', 'dish'], ['17', 'tack'], ['18', 'dove'], ['19', 'tub'], ['20', 'nose']]
     .map(([n, w]) => card(`Picture for ${n}?`, `${w[0].toUpperCase()}${w.slice(1)}`)),
 ];
+
+// The number code behind the starter cards: [sounds, why, hint that doesn't give the answer].
+export const NUMBER_CODE = [
+  ['s, z', '“Zero” starts with z, and s is almost the same sound.', 'Say “zero”. What sound does it start with?'],
+  ['t, d', 'A t has one downstroke, like the digit 1. Say t, then d: your mouth barely changes.', 'Which letter has just one downstroke? Then find its close cousin.'],
+  ['n', 'A small n has two downstrokes.', 'Which small letter has two downstrokes?'],
+  ['m', 'A small m has three downstrokes.', 'Which small letter has three downstrokes?'],
+  ['r', '“Four” ends with the letter r.', 'Which letter does “four” end with?'],
+  ['l', 'L is the Roman numeral for 50.', 'Which letter is the Roman numeral for 50?'],
+  ['sh, ch, j', 'A 6 in a mirror looks a little like a curly j. The others are made in the same part of the mouth.', 'Picture a 6 in a mirror. Which letter with a curved tail does it look like?'],
+  ['k, g', 'You can draw a K from two 7s. Hard c, as in “cow”, is the same sound, and hard g is close to it.', 'Put two 7s together. Which letter could they make?'],
+  ['f, v', 'A handwritten f can have two loops, like an 8. Say f, then v: your mouth barely changes.', 'Which handwritten letter can have two loops, like an 8?'],
+  ['p, b', 'A 9 in a mirror looks like a P. Turned upside down, it looks like a b.', 'Picture a 9 in a mirror, then upside down. Which letters do you see?'],
+];
+// Extra help for a starter card, found from its text so nothing new is stored. Your own cards have none.
+export function cardHelp({ id, front, back }) {
+  if (!/^s\d+$/.test(id)) return null;
+  const sound = front.match(/^Major System: .* for (\d)\?$/);
+  if (sound) { const [, why, hint] = NUMBER_CODE[sound[1]]; return { kind: 'sound', why, hint }; }
+  const picture = front.match(/^Picture for (\d+)\?$/);
+  if (!picture) return null;
+  return {
+    kind: 'picture',
+    why: `${codeSounds(back).map(([x, d]) => `${x} is ${d}`).join(' and ')}, so “${back}” means ${picture[1]}. Other letters don’t count.`,
+    hint: `${[...picture[1]].map((d) => `${d} is ${NUMBER_CODE[d][0].replace(/, (?=[^,]*$)/, ' or ')}`).join('. ')}. Add vowels to make a word.`,
+  };
+}
 
 export const LESSONS = [
   { title: 'Build a memory palace', skill: 'memory', body: [
@@ -222,5 +270,5 @@ export const YEAR = [
 export const LESSON_FOR = {
   vault: 'Turn numbers into pictures', palace: 'Build a memory palace', sprint: 'Multiplication shortcuts', estimate: 'Calculate from left to right',
   deduction: 'The four conditional moves', ordering: 'Hunt for the counterexample', flaws: 'Five questions for any claim',
-  calibrate: 'Know how sure you are', evidence: 'Think in 10,000 people', nback: 'Protect your attention', hold: 'Protect your attention',
+  calibrate: 'Know how sure you are', evidence: 'Think in 10,000 people', nback: 'Protect your attention', hold: 'Protect your attention', deep: 'Protect your attention',
 };
