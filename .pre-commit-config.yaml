@@ -1,0 +1,35 @@
+# Revisions are pinned to commit SHAs; the tag is in the comment.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # v6.0.0
+    hooks:
+      - id: check-merge-conflict
+      - id: check-json
+      - id: detect-private-key
+      - id: no-commit-to-branch
+        args: [--branch, main]
+  - repo: https://github.com/semgrep/semgrep
+    rev: 59a2f3607a3f960ceec6f7e7f1d2b48292d15e68 # v1.190.0
+    hooks:
+      - id: semgrep
+        args: [--config, p/javascript, --config, p/security-audit, --error, --metrics=off, --disable-version-check, --skip-unknown-extensions]
+  - repo: local
+    hooks:
+      - id: secret-scan
+        name: secret scan (gitleaks)
+        entry: tools/secret-scan.sh staged
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: npm-audit
+        name: dependency audit
+        entry: npm audit --audit-level=low
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: tests
+        name: unit tests
+        entry: npm test
+        language: system
+        pass_filenames: false
+        always_run: true
