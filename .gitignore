@@ -1,0 +1,16 @@
+node_modules/
+.DS_Store
+# secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+# personal media and exported training backups
+*.jpg
+*.jpeg
+*.heic
+*.mov
+*.mp4
+whetstone-backup-*.json

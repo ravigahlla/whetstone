@@ -1,0 +1,13 @@
+{
+  "name": "whetstone",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Daily training for memory, calculation, logic, discernment and focus",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test test/*.test.js",
+    "stamp": "node tools/stamp.mjs"
+  }
+}
