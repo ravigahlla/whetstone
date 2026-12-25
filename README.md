@@ -1,6 +1,6 @@
 # Whetstone
 
-A daily training app for memory, calculation, logic, discernment and focus. It installs to an iPhone home screen, works offline and keeps all results on the phone.
+A daily training app for memory, calculation and focus. It installs to an iPhone home screen, works offline and keeps all results on the phone.
 
 ## Run it
 

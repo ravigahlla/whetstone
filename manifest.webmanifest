@@ -1,7 +1,7 @@
 {
   "name": "Whetstone",
   "short_name": "Whetstone",
-  "description": "Daily training for memory, calculation, logic, discernment and focus",
+  "description": "Daily training for memory, calculation and focus",
   "id": "./",
   "start_url": "./",
   "scope": "./",
