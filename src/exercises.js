@@ -91,20 +91,47 @@ async function palace(ctx) {
 }
 
 export const NEW_PER_DAY = 5;
+export const codeHelp = () => [
+  h('p', {}, 'Digits are hard to remember because they don’t look like anything. This code, called the Major System, gives each digit a sound. Add any vowels you like, and a number becomes a word you can picture.'),
+  h('p', {}, h('strong', {}, 'Example: '), '14. The 1 is t and the 4 is r. Add vowels and you get “tyre”. A tyre is easier to remember than 14.'),
+  h('table', { class: 'code' }, h('tbody', {}, D.NUMBER_CODE.map(([sounds, why], d) => h('tr', {}, h('th', { scope: 'row' }, String(d)), h('td', {}, h('strong', {}, sounds), h('small', {}, why)))))),
+  h('p', { class: 'hint' }, 'Go by sound, not spelling. Vowels, h, w, y and silent letters don’t count.'),
+];
 async function recall(ctx) {
   const { stage, signal, state, day, today, save } = ctx;
   let queue = C.dueQueue(state.cards, today, NEW_PER_DAY - (day.newCards || 0));
   const total = queue.length, missed = new Set();
   let reviews = 0;
+  // Teach before testing: starter cards you haven't yet got right are shown with their answers first.
+  const lessons = queue.map((card) => ({ card, help: D.cardHelp(card) })).filter((x) => x.help && (!x.card.seen || !x.card.reps));
+  if (lessons.some((x) => x.help.kind === 'sound')) {
+    const go = button('Show me today’s cards', null);
+    put(stage, h('h1', {}, 'Turn numbers into words'), codeHelp(), h('p', {}, 'No need to learn the whole table now. You’ll take a few at a time.'), go);
+    await press(signal, go);
+    scrollTo(0, 0);
+  }
+  for (const [i, { card, help }] of lessons.entries()) {
+    const go = button(i + 1 < lessons.length ? 'Next' : 'Test me', null);
+    put(stage, h('p', { class: 'count' }, `Learn ${count(i, lessons.length)}`), h('div', { class: 'card' }, h('p', {}, card.front), h('hr'), h('p', { class: 'back' }, card.back)),
+      h('p', { class: 'why' }, help.why), go);
+    await press(signal, go);
+  }
   while (queue.length) {
-    const card = queue.shift();
+    const card = queue.shift(), help = D.cardHelp(card);
+    let helped = false;
     const show = button('Show answer', null);
+    const hint = h('div', { 'aria-live': 'polite' }), ask = help && button('Give me a hint', () => { helped = true; ask.remove(); put(hint, h('p', { class: 'note' }, help.hint)); }, 'btn quiet');
+    const table = help && h('details', { class: 'facts', ontoggle: () => { helped = true; } }, h('summary', {}, 'How the number code works'), codeHelp());
     put(stage, h('p', { class: 'count' }, `${queue.length + 1} left`), h('div', { class: 'card' }, h('p', {}, card.front)),
-      h('p', { class: 'hint' }, 'Say the answer before you look.'), show);
+      h('p', { class: 'hint' }, 'Say the answer before you look.'), hint, show, ask, table);
     await press(signal, show);
+    scrollTo(0, 0);
     const grades = [['again', 'Forgot'], ['hard', 'Hard'], ['good', 'Good'], ['easy', 'Easy']];
     const row = h('div', { class: 'grades' });
-    put(stage, h('p', { class: 'count' }, `${queue.length + 1} left`), h('div', { class: 'card' }, h('p', {}, card.front), h('hr'), h('p', { class: 'back' }, card.back)), row);
+    put(stage, h('p', { class: 'count' }, `${queue.length + 1} left`), h('div', { class: 'card' }, h('p', {}, card.front), h('hr'), h('p', { class: 'back' }, card.back)),
+      help && h('p', { class: 'why' }, help.why),
+      h('p', { class: 'ask' }, helped ? 'You used some help, so choose Forgot or Hard.' : 'How well did you know it?'), row,
+      h('p', { class: 'hint' }, 'The time under each choice is when you’ll see this card again.'));
     const grade = await until(signal, (done) => {
       for (const [g, label] of grades) {
         const d = C.reviewCard(card, g, today).interval;
@@ -202,6 +229,7 @@ async function ordering(ctx) {
   return { score: right / n, detail: `${right} of ${n} races solved`, best: right };
 }
 
+export const flawHelp = (names) => h('details', { class: 'facts' }, h('summary', {}, 'What do these mean?'), h('dl', {}, names.map((f) => [h('dt', {}, f), h('dd', {}, D.FLAW_MEANINGS[f])])));
 async function flaws(ctx) {
   const { rng, level, state } = ctx;
   const n = 6;
@@ -214,7 +242,7 @@ async function flaws(ctx) {
     const [text, answer, why, avoid] = D.ARGUMENTS[i];
     const wrong = C.shuffle(rng, D.FLAWS.filter((f) => f !== answer && f !== D.SOUND && !avoid.includes(f))).slice(0, level < 4 ? 2 : level < 9 ? 3 : 4);
     const options = [...C.shuffle(rng, answer === D.SOUND ? wrong : [answer, ...wrong]), D.SOUND];
-    const got = await choose(ctx, { head: count(k, n), body: h('p', {}, text), options, answer, why });
+    const got = await choose(ctx, { head: count(k, n), body: h('p', {}, text), options, answer, why, help: flawHelp(options) });
     if (answer !== D.SOUND) track(ctx, `flaws:${answer}`, got === answer);
     if (got === answer) right++;
   }
@@ -455,7 +483,7 @@ const ex = (id, name, skill, minutes, run, what, how, tip, extra = {}) => ({ id,
 export const EXERCISES = [
   ex('vault', 'Number Vault', 'memory', 3, vault, 'Hold long numbers in memory', 'Study a number, do a quick sum to clear your head, then type the number back. Three rounds.', 'Turn each pair of digits into a picture and link the pictures into a scene.', { timed: true, unit: 'digits' }),
   ex('palace', 'Memory Palace', 'memory', 4, palace, 'Store objects along a familiar route', 'Place one object at each stop of your route. Then walk it again and pick each object in order.', 'Make each picture touch something at the stop. Motion and absurdity make it stick.', { unit: 'objects' }),
-  ex('recall', 'Card Review', 'memory', 3, recall, 'Lock in facts with spaced recall', 'Read the prompt, answer from memory, then grade yourself honestly.', 'If you hesitate for more than a few seconds, count it as hard.', { daily: false, rated: false }),
+  ex('recall', 'Card Review', 'memory', 3, recall, 'Lock in facts with spaced recall', 'New starter cards are explained first. Then you’ll see each prompt, answer from memory, and say how well you knew it.', 'If you hesitate for more than a few seconds, count it as hard.', { daily: false, rated: false }),
   ex('sprint', 'Number Sprint', 'calculation', 2, sprint, 'Fast, accurate mental arithmetic', 'Solve as many as you can in 90 seconds. Accuracy counts as much as speed.', 'Work from left to right, starting with the biggest digits.', { timed: true, unit: 'correct' }),
   ex('estimate', 'Quick Estimate', 'calculation', 3, estimate, 'Get close without working it out', 'Type a close answer to eight problems, 20 seconds each. You don’t need to be exact.', 'Round one number up and the other down so the errors cancel.', { timed: true }),
   ex('deduction', 'Deduction', 'logic', 4, deduction, 'Decide what really follows', 'Accept the statements as true, then decide whether the conclusion must be true. Assume every group has at least one member.', 'Try to imagine a case where the statements hold but the conclusion fails.', { unit: 'of 8' }),

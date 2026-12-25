@@ -1,6 +1,6 @@
 import * as C from './core.js';
-import { SKILLS, LESSONS, LESSON_FOR, YEAR, FACT_TABLES } from './content.js';
-import { EXERCISES, byId, CONFIDENCE, NEW_PER_DAY, factCheck } from './exercises.js';
+import { SKILLS, LESSONS, LESSON_FOR, YEAR, FACT_TABLES, FLAW_MEANINGS } from './content.js';
+import { EXERCISES, byId, CONFIDENCE, NEW_PER_DAY, factCheck, codeHelp, flawHelp } from './exercises.js';
 import { load, save as persist, validState } from './store.js';
 import * as voice from './voice.js';
 import { h, s, put, meter, button, shareFile } from './ui.js';
@@ -58,6 +58,8 @@ function awardBadges() {
 }
 
 // ---------- Running an exercise ----------
+const lessonHelp = (id) => { const l = LESSONS.find((x) => x.title === LESSON_FOR[id]); return l && h('details', { class: 'facts' }, h('summary', {}, `How to: ${l.title}`), l.body.map((p) => h('p', {}, p))); };
+const codeDetails = () => h('details', { class: 'facts' }, h('summary', {}, 'How the number code works'), codeHelp());
 function openExercise(id, note) {
   const ex = byId[id];
   const level = levelOf(id);
@@ -67,7 +69,8 @@ function openExercise(id, note) {
     note && h('p', { class: 'note', role: 'status' }, note),
     h('h1', {}, ex.name),
     h('p', { class: 'sub' }, `${SKILLS[ex.skill]}${ex.rated ? `, level ${level.toFixed(1)}` : ''}`),
-    h('p', { class: 'lead' }, ex.how), h('p', { class: 'tip' }, h('strong', {}, 'Technique: '), ex.tip), start);
+    h('p', { class: 'lead' }, ex.how), h('p', { class: 'tip' }, h('strong', {}, 'Technique: '), ex.tip), start,
+    lessonHelp(id), (id === 'recall' || id === 'vault') && codeDetails(), id === 'flaws' && flawHelp(Object.keys(FLAW_MEANINGS)));
   scrollTo(0, 0);
 }
 async function runExercise(ex) {
@@ -220,8 +223,9 @@ function screenCards() {
     state.cards.unshift({ id: `u${state.nextCard++}`, front: f, back: b });
     save(); go('cards'); document.getElementById('front').focus();
   };
-  return [h('h1', {}, 'Cards'), h('p', { class: 'lead' }, 'Add anything you want to keep for good. Each card returns just as you’re about to forget it.'),
+  return [h('h1', {}, 'Cards'), h('p', { class: 'lead' }, 'Add anything you want to keep for good. Each card returns just as you’re about to forget it. The starter cards teach a code for remembering numbers.'),
     due ? button(`Review ${due} ${due === 1 ? 'card' : 'cards'}`, () => openExercise('recall')) : h('p', { class: 'note' }, 'Nothing to review right now.'),
+    codeDetails(),
     h('form', { class: 'panel', onsubmit: add }, h('h2', {}, 'New card'), h('label', { for: 'front' }, 'Prompt'), front, h('label', { for: 'back' }, 'Answer'), back, h('button', { class: 'btn', type: 'submit' }, 'Add card')),
     h('details', {}, h('summary', {}, `All cards (${state.cards.length})`), h('ul', { class: 'review' }, state.cards.map((c) => h('li', {}, h('span', { class: 'grow' }, c.front, h('small', {}, `${c.back}. ${c.seen ? `Next: ${c.due}` : 'New'}`)),
       button('Delete', () => { if (confirm(`Delete this card?\n\n${c.front}`)) { state.cards = state.cards.filter((x) => x.id !== c.id); save(); go('cards'); } }, 'link')))))];
