@@ -2,6 +2,7 @@ import * as C from './core.js';
 import { SKILLS, EXTRA_SKILLS, LESSONS, LESSON_FOR, YEAR, RESEARCH, FLAW_MEANINGS } from './content.js';
 import { EXERCISES, byId, NEW_PER_DAY, codeHelp, flawHelp } from './exercises.js';
 import { load, save as persist, validState, migrate } from './store.js';
+import { createMind } from './mind.js';
 import * as voice from './voice.js';
 import { h, s, put, meter, button, shareFile } from './ui.js';
 
@@ -12,6 +13,7 @@ const main = document.getElementById('main');
 const nav = document.getElementById('nav');
 const today = () => C.dayKey(new Date());
 let renderedDay = today();
+const mind = createMind({ today, back: () => go('today') });
 
 function save() {
   document.getElementById('storage-warning').hidden = persist(state);
@@ -99,8 +101,8 @@ async function runExercise(ex) {
   }
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { if (running?.ex.timed) running.ctl.abort('hidden'); }
-  else if (!running && !nav.hidden && renderedDay !== today()) go(tab);
+  if (document.visibilityState === 'hidden') { mind.hide(); if (running?.ex.timed) running.ctl.abort('hidden'); }
+  else if (!running && !nav.hidden && tab !== 'mind' && renderedDay !== today()) go(tab);
 });
 
 function finish(ex, level, result) {
@@ -188,7 +190,8 @@ function screenToday() {
     checkDue() && h('section', { class: 'panel' }, h('h2', {}, state.checks.length ? 'Your monthly check is due' : 'Start with a baseline'),
       h('p', {}, state.checks.length ? 'Repeat the same three tasks to see how far you’ve come.' : 'Three short tasks set your starting levels and give your 12-month plan real numbers.'),
       button('Take the check, about 5 min', () => openExercise('check'))),
-    h('ul', { class: 'list gap' }, h('li', {}, h('button', { type: 'button', class: 'row', onclick: () => go('plan') }, h('span', { class: 'grow' }, h('strong', {}, `Month ${month()} of 12: ${YEAR[month() - 1].title}`), h('small', {}, YEAR[month() - 1].real))))),
+    h('ul', { class: 'list gap' }, h('li', {}, h('button', { type: 'button', class: 'row', onclick: () => go('plan') }, h('span', { class: 'grow' }, h('strong', {}, `Month ${month()} of 12: ${YEAR[month() - 1].title}`), h('small', {}, YEAR[month() - 1].real)))),
+      h('li', {}, h('button', { type: 'button', class: 'row', onclick: () => go('mind') }, h('span', { class: 'grow' }, h('strong', {}, 'Steady Mind'), h('small', {}, 'For anxiety and anger: calm down now, or check a thought'))))),
     h('h2', {}, 'Today’s session'),
     h('ul', { class: 'list' }, day.plan.map((id) => exerciseRow(byId[id], day.done.includes(id)))),
     next ? button(day.done.length ? `Continue, about ${minutes} min left` : `Start, about ${minutes} min`, () => openExercise(next), checkDue() && !state.checks.length ? 'btn quiet' : 'btn')
@@ -283,9 +286,10 @@ function screenProgress() {
   const msg = h('p', { role: 'status' });
   file.addEventListener('change', async () => {
     try {
-      const incoming = migrate(JSON.parse(await file.files[0].text()));
-      if (!validState(incoming)) throw new Error('invalid');
-      if (!confirm(`Replace everything on this phone with the backup (${incoming.xp.toLocaleString('en')} XP)? This can’t be undone.`)) return;
+      const { mind: box, ...rest } = JSON.parse(await file.files[0].text()), incoming = migrate(rest);
+      if (!validState(incoming) || (box !== undefined && !mind.validBackup(box))) throw new Error('invalid');
+      if (!confirm(`Replace everything on this phone with the backup (${incoming.xp.toLocaleString('en')} XP)? ${box ? 'Your Steady Mind entries will be replaced too. The ones in the backup open with the passcode you had when you saved it. ' : mind.exists() ? 'Your Steady Mind entries aren’t in this backup, so they stay as they are. ' : ''}This can’t be undone.`)) return;
+      if (box) mind.restore(box);
       state = incoming; save(); go('progress');
     } catch { msg.textContent = 'That file isn’t a Whetstone backup, so nothing was changed.'; } finally { file.value = ''; }
   });
@@ -326,16 +330,17 @@ function screenProgress() {
     h('section', { class: 'panel' }, h('h2', {}, 'Settings'), h('label', { for: 'length' }, 'Daily session'), lengthSelect,
       h('label', { class: 'check' }, voiceBox, 'Answer by voice'),
       h('p', {}, voice.supported ? 'Adds a Speak button to exercises that support it. Your phone may send the audio to Apple or Google to recognise it, and it may not work offline. Tapping always works.' : 'This browser doesn’t offer speech recognition, so answers are by tapping.')),
-    h('section', { class: 'panel' }, h('h2', {}, 'Backup'), h('p', {}, 'Your progress is stored only on this phone. Save a copy now and then: deleting the app deletes it.'),
-      button('Save a backup', () => shareFile(`whetstone-backup-${today()}.json`, JSON.stringify(state))), button('Restore a backup', () => file.click(), 'btn quiet'), file, msg)];
+    h('section', { class: 'panel' }, h('h2', {}, 'Backup'), h('p', {}, 'Your progress is stored only on this phone. Save a copy now and then: deleting the app deletes it. Steady Mind entries are included, but stay encrypted.'),
+      button('Save a backup', () => shareFile(`whetstone-backup-${today()}.json`, JSON.stringify({ ...state, mind: mind.backup() }))), button('Restore a backup', () => file.click(), 'btn quiet'), file, msg)];
 }
 
 const TABS = { today: ['Today', screenToday], train: ['Train', screenTrain], cards: ['Cards', screenCards], learn: ['Learn', screenLearn], progress: ['Progress', screenProgress] };
 function go(name, lesson = null) {
+  if (tab === 'mind') mind.leave();
   tab = name; openLesson = lesson; renderedDay = today();
   nav.hidden = false;
-  put(nav, Object.entries(TABS).map(([k, [label]]) => h('button', { type: 'button', 'aria-current': k === (name === 'plan' ? 'today' : name) ? 'page' : null, onclick: () => go(k) }, label)));
-  put(main, name === 'plan' ? screenPlan() : TABS[name][1]());
+  put(nav, Object.entries(TABS).map(([k, [label]]) => h('button', { type: 'button', 'aria-current': k === (name === 'plan' || name === 'mind' ? 'today' : name) ? 'page' : null, onclick: () => go(k) }, label)));
+  put(main, name === 'plan' ? screenPlan() : name === 'mind' ? mind.screen() : TABS[name][1]());
   scrollTo(0, 0);
   if (lesson) document.getElementById('lesson').scrollIntoView();
 }
