@@ -78,18 +78,18 @@ export function liveStreak(s, today) {
 
 // Picks exercises by skill, favouring those left longest. A short day covers three skills
 // (always a focus drill and the month's emphasis); a long day adds a second exercise for that focus.
-export function buildPlan(exercises, records, dueCards, rng, { length = 'standard', focus = null } = {}) {
+export function buildPlan(exercises, records, dueCards, rng, { length = 'standard' } = {}) {
   const last = (e) => records[e.id]?.last || '';
-  const pool = (skill) => shuffle(rng, exercises.filter((e) => e.skill === skill && e.daily)).sort((a, b) => last(a).localeCompare(last(b)));
-  const order = ['memory', 'calculation', 'logic', 'discernment', 'focus'];
-  const latest = (skill) => pool(skill).map(last).sort().pop() || '';
-  let skills = order;
-  if (length === 'short') {
-    const ranked = shuffle(rng, order).sort((a, b) => (b === focus) - (a === focus) || (b === 'focus') - (a === 'focus') || latest(a).localeCompare(latest(b))).slice(0, 3);
-    skills = order.filter((k) => ranked.includes(k));
-  }
-  const ids = skills.flatMap((k) => pool(k).slice(0, length === 'long' && k === focus ? 2 : 1)).map((e) => e.id);
-  return dueCards > 0 ? ['recall', ...ids] : ids;
+  // Whatever has been left longest comes first.
+  const take = (test, n) => shuffle(rng, exercises.filter(test)).sort((a, b) => last(a).localeCompare(last(b))).slice(0, n).map((e) => e.id);
+  const core = (skill, n) => take((e) => e.daily && e.skill === skill, n);
+  return [
+    ...(dueCards > 0 ? ['recall'] : []),
+    ...core('memory', length === 'short' ? 1 : 2),
+    ...core('calculation', length === 'long' ? 2 : 1),
+    ...(length === 'long' ? take((e) => e.drill, 1) : []),
+    ...core('focus', 1),
+  ];
 }
 
 // ---------- Spaced repetition ----------
@@ -381,23 +381,6 @@ function distinctOptions(r, answer, candidates, minGap = 0) {
   return out.sort((a, b) => a - b);
 }
 
-// ---------- Discernment: calibration ----------
-// Facts the user has marked wrong are never used.
-export function genClaim(r, tables, checks = {}) {
-  const usable = tables.map((t) => ({ ...t, rows: t.rows.filter((x) => checks[x[0]] !== 'wrong') })).filter((t) => t.rows.length >= 5);
-  if (!usable.length) throw new Error('Too many facts are marked wrong');
-  for (;;) {
-    const t = pick(r, usable);
-    const [a, b] = shuffle(r, t.rows);
-    if (!t.distinct(a[1], b[1])) continue;
-    return { text: t.claim(a[0], b[0]), truth: t.truth(a[1], b[1]), why: `${t.show(a)}; ${t.show(b)}.`, facts: [a, b].map((x) => ({ name: x[0], text: t.show(x) })) };
-  }
-}
-// confidence is the stated probability (0.5 to 0.99) that the chosen answer is right
-export const brier = (confidence, correct) => (confidence - (correct ? 1 : 0)) ** 2;
-export const calibrationScore = (briers) =>
-  clamp(1 - 2 * (briers.reduce((a, b) => a + b, 0) / briers.length), 0, 1);
-
 // ---------- Focus ----------
 export function nbackMode(level) {
   const modes = [[1, true], [2, false], [2, true], [3, false], [3, true], [4, false], [4, true], [5, false], [5, true], [6, true]];
@@ -469,12 +452,9 @@ export const CHECK_EVERY = 30;
 export function startLevels(c) {
   const lv = (x) => Math.round(clamp(x, 1, 12) * 10) / 10;
   const calc = 6 * (c.calc / sprintTarget(6, 60));
-  const logic = 1 + 6 * clamp((c.logic / 6 - 0.4) / 0.6, 0, 1);
-  const judge = 1 + 5 * clamp((c.judgement / 4 - 0.25) / 0.75, 0, 1);
   return {
     vault: lv((c.digits - 3) / 1.5), palace: lv(Math.min(6, (c.digits - 3) / 1.5)),
-    sprint: lv(calc), estimate: lv(calc - 1), deduction: lv(logic), ordering: lv(logic),
-    flaws: lv(judge), evidence: lv(judge), calibrate: lv(judge),
+    sprint: lv(calc), estimate: lv(calc - 1),
     nback: c.focus >= 75 ? 5 : c.focus >= 50 ? 3 : 1, hold: c.focus >= 50 ? 3 : 1,
   };
 }
@@ -487,8 +467,6 @@ export function monthTargets(checks, month) {
   return {
     digits: ahead(base.digits + DIGIT_GAIN[month - 1], last.digits, 1, 20),
     calc: ahead(Math.ceil(base.calc * (1 + 0.07 * month)), last.calc, 1, 60),
-    logic: ahead(Math.min(6, base.logic + Math.ceil(month / 4)), last.logic, 0, 6),
-    judgement: ahead(Math.min(4, base.judgement + Math.ceil(month / 5)), last.judgement, 0, 4),
     focus: ahead(Math.min(95, base.focus + 3 * month), last.focus, 0, 100),
   };
 }
@@ -536,6 +514,27 @@ export function suggestFocus(done) {
   return (done[25] || 0) > 0 || (done[10] || 0) >= 5 ? 25 : 10;
 }
 
+// Steady Breath grows towards the 13 minutes a day used in a published trial.
+export function suggestBreath(done) {
+  if ((done[13] || 0) > 0 || (done[10] || 0) >= 10) return 13;
+  return (done[10] || 0) > 0 || (done[5] || 0) >= 10 ? 10 : 5;
+}
+
+// ---------- Missed sums: asked again after 1, 3, 7 and 16 days ----------
+const SUM_GAPS = [1, 3, 7, 16];
+export function addMissed(list, items, today) {
+  const fresh = [...new Map(items.map(({ text, answer }) => [text, { text, answer, step: 0, due: addDays(today, SUM_GAPS[0]) }])).values()];
+  return [...list.filter((x) => !fresh.some((f) => f.text === x.text)), ...fresh].slice(-60);
+}
+export const dueSums = (list, today) => list.filter((x) => dayDiff(x.due, today) >= 0).slice(0, 5);
+export function reviewSum(list, text, ok, today) {
+  return list.flatMap((x) => {
+    if (x.text !== text) return [x];
+    const step = ok ? x.step + 1 : 0;
+    return step < SUM_GAPS.length ? [{ ...x, step, due: addDays(today, SUM_GAPS[step]) }] : [];
+  });
+}
+
 // ---------- Report ----------
 // Keeps a running tally that leans towards recent answers.
 export function tally(old, ok) {
@@ -558,10 +557,10 @@ export function skillSeries(records) {
 const TOPICS = {
   add: 'addition', sub: 'subtraction', table: 'times tables', mul1: 'multiplying by one digit', div: 'division', pct: 'percentages',
   chain: 'multi-step sums', mul2: 'two-digit multiplication', square: 'squares', mul3: 'three-digit multiplication',
-  group: 'arguments about groups (all, no, some)', cond: 'if-then arguments',
 };
 // Finds weak spots only where there is enough data to say something.
-export function weakSpots(exercises, records, detail, calibration, today) {
+export function weakSpots(all, records, detail, today) {
+  const exercises = all.filter((e) => !e.extra), extras = all.filter((e) => e.extra).map((e) => e.id);
   const found = [];
   const played = exercises.filter((e) => e.rated && (records[e.id]?.plays || 0) >= 3);
   const avg = played.reduce((a, e) => a + records[e.id].level, 0) / (played.length || 1);
@@ -576,13 +575,8 @@ export function weakSpots(exercises, records, detail, calibration, today) {
   }
   for (const [key, t] of Object.entries(detail)) {
     const [id, topic] = key.split(':'), rate = t.right / t.n;
-    if (t.n >= (id === 'flaws' ? 3 : 8) && rate < (id === 'flaws' ? 0.5 : 0.65)) found.push({ id, weight: 2.5 + (0.65 - rate) * 3, title: cap(TOPICS[topic] || topic), why: `You get ${Math.round(rate * 100)}% of these right.` });
-  }
-  const sure = [80, 90, 99].map((c) => ({ c, ...(calibration[c] || { n: 0, right: 0 }) }));
-  const n = sure.reduce((a, b) => a + b.n, 0);
-  if (n >= 10) {
-    const said = sure.reduce((a, b) => a + b.c * b.n, 0) / n, was = (sure.reduce((a, b) => a + b.right, 0) / n) * 100;
-    if (said - was >= 12) found.push({ id: 'calibrate', weight: 3, title: 'Overconfidence', why: `When you feel at least 80% sure, you’re right ${Math.round(was)}% of the time.` });
+    if (extras.includes(id)) continue;
+    if (t.n >= 8 && rate < 0.65) found.push({ id, weight: 2.5 + (0.65 - rate) * 3, title: cap(TOPICS[topic] || topic), why: `You get ${Math.round(rate * 100)}% of these right.` });
   }
   return { spots: found.sort((a, b) => b.weight - a.weight).slice(0, 4), enough: played.length >= 3 };
 }
