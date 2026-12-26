@@ -1,23 +1,23 @@
 // Steady Mind: CBT skills for anxiety and anger. Everything typed here goes through the encrypted
 // vault, drafts included. Never put any of it in the main saved state, a log or a link.
-import { Vault, validEnvelope } from './vault.js';
+import { Vault, validEnvelope, weakPasscode } from './vault.js';
 import * as passkey from './passkey.js';
 import { addDays, dayDiff } from './core.js';
 import { h, put, button, sleep } from './ui.js';
 
-const IDLE_MS = 5 * 60000, MIN_PASSCODE = 8;
+const IDLE_MS = 5 * 60000, AWAY_MS = 30000;
 const nice = (d) => new Date(`${d}T12:00`).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' });
 const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
 
 export function createMind({ today }) {
   const vault = new Vault(localStorage);
   const root = h('div', { class: 'mind' });
-  let view = 'home', shown = false, calm = null, idle = 0, draftTimer = 0, prompting = false, canUseDevice = false;
+  let view = 'home', shown = false, calm = null, idle = 0, draftTimer = 0, prompting = false, canUseDevice = false, hiddenAt = 0, easyPasscode = false, addingDevice = false;
   passkey.supported().then((yes) => { canUseDevice = yes; if (shown && view === 'home') render(); });
 
   // ---------- Locking ----------
   function flush() { if (draftTimer) { clearTimeout(draftTimer); draftTimer = 0; vault.save(); } }
-  function lock() { flush(); vault.lock(); clearTimeout(idle); }
+  function lock() { flush(); vault.lock(); clearTimeout(idle); addingDevice = false; }
   function lockAndShow() { if (vault.open) { lock(); if (shown) render(); } }
   function stayOpen() { clearTimeout(idle); if (vault.open) idle = setTimeout(lockAndShow, IDLE_MS); }
   for (const type of ['pointerdown', 'keydown', 'input']) root.addEventListener(type, stayOpen);
@@ -26,7 +26,16 @@ export function createMind({ today }) {
     prompting = true;
     try { return await job(); } finally { prompting = false; if (document.visibilityState === 'hidden') hide(); }
   }
-  function hide() { calm?.abort('hidden'); if (!prompting) lockAndShow(); }
+  // Locking even when nothing is open yet stops an unlock that's still working from finishing unseen.
+  function hide() { hiddenAt ||= Date.now(); calm?.abort('hidden'); if (prompting) return; if (vault.open) lockAndShow(); else lock(); }
+  // After a short trip, such as to a password manager, a half-typed passcode is kept. After a longer
+  // one it's cleared, and entries lock even if a Face ID or Touch ID sheet was up.
+  function returned() {
+    const away = hiddenAt ? Date.now() - hiddenAt : 0;
+    hiddenAt = 0;
+    if (away > AWAY_MS) { const wasOpen = vault.open; lock(); if (shown && (wasOpen || root.querySelector('input[type=password]'))) render(); }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') returned(); });
   function leave() { calm?.abort('left'); lock(); shown = false; view = 'home'; root.replaceChildren(); }
 
   // ---------- Building blocks ----------
@@ -71,6 +80,7 @@ export function createMind({ today }) {
   const remove = (list, id, what) => button('Delete', async () => {
     if (!confirm(`Delete this ${what}? This can’t be undone.`) || !vault.open) return;
     vault.data[list] = vault.data[list].filter((x) => x.id !== id);
+    delete vault.data.drafts[`check:${id}`];
     await vault.save(); render();
   }, 'link');
   const lines = (pairs) => h('dl', {}, pairs.filter(([, v]) => v).map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
@@ -78,7 +88,7 @@ export function createMind({ today }) {
   // ---------- Getting in ----------
   const passInput = (id, label, fresh) => [h('label', { for: id }, label), h('input', { id, type: 'password', autocomplete: fresh ? 'new-password' : 'current-password', autocapitalize: 'off', required: true })];
   const read = (id) => root.querySelector(`#${id}`).value;
-  const weak = (a, b) => (a.length < MIN_PASSCODE ? `Use at least ${MIN_PASSCODE} characters. A few unrelated words work well.` : /^(\d+|(.)\2*)$/.test(a) ? 'Use more than just numbers or one repeated letter. A few unrelated words work well.' : a !== b ? 'The two passcodes don’t match.' : '');
+  const weak = (a, b) => weakPasscode(a) || (a !== b ? 'The two passcodes don’t match.' : '');
   function setUp() {
     const msg = h('p', { role: 'status' }), sure = h('input', { type: 'checkbox', id: 'mind-sure', required: true });
     return h('form', { class: 'panel', onsubmit: async (e) => {
@@ -86,8 +96,8 @@ export function createMind({ today }) {
       const a = read('mind-new'), problem = weak(a, read('mind-again'));
       if (problem) { msg.textContent = problem; return; }
       msg.textContent = 'Encrypting…';
-      try { await vault.create(a); stayOpen(); if (shown) render(); else lock(); } catch { msg.textContent = 'That didn’t work. Check your phone has free space and try again.'; }
-    } }, h('h2', {}, 'Set up your private entries'), h('p', {}, 'Thought checks, worries and your anger plan are encrypted on this phone. Choose a passcode to open them.', canUseDevice && ' You can turn on Face ID or Touch ID next.'),
+      try { await vault.create(a); easyPasscode = false; stayOpen(); if (shown) render(); } catch { msg.textContent = 'That didn’t work. Check your phone has free space and try again.'; }
+    } }, h('h2', {}, 'Set up your private entries'), h('p', {}, 'Thought checks, worries and your anger plan are encrypted on this phone. Choose a passcode to open them: four or more unrelated words, or one made by your password manager.', canUseDevice && ' You can turn on Face ID or Touch ID next.'),
     passInput('mind-new', 'New passcode', true), passInput('mind-again', 'Type it again', true),
     h('label', { class: 'check' }, sure, h('span', {}, 'I understand that nobody can recover my entries if I forget this')), h('button', { class: 'btn', type: 'submit' }, 'Create'), msg);
   }
@@ -95,7 +105,7 @@ export function createMind({ today }) {
     const e = vault.envelope(), msg = h('p', { role: 'status' });
     if (!e) return h('section', { class: 'panel' }, h('h2', {}, 'Your private entries can’t be read'), h('p', {}, 'The stored copy is damaged. If you have a backup, restore it from Progress. Nothing has been deleted.'), eraseButton());
     const result = (r, wrong) => {
-      if (r === 'open') { stayOpen(); if (shown) render(); else lock(); } else msg.textContent = r === 'wrong' ? wrong : 'Your entries are damaged and can’t be opened. If you have a backup, restore it from Progress.';
+      if (r === 'open') { stayOpen(); if (shown) render(); } else msg.textContent = r === 'wrong' ? wrong : r === 'cancelled' ? 'That stopped because you left the app. Try again.' : 'Your entries are damaged and can’t be opened. If you have a backup, restore it from Progress.';
     };
     return h('section', { class: 'panel' }, h('h2', {}, 'Your private entries are locked'),
       e.device && canUseDevice && button('Unlock with Face ID or Touch ID', async () => {
@@ -104,7 +114,9 @@ export function createMind({ today }) {
       h('form', { onsubmit: async (ev) => {
         ev.preventDefault();
         msg.textContent = 'Opening…';
-        result(await vault.unlock(read('mind-pass')), 'That passcode isn’t right.');
+        const pass = read('mind-pass'), r = await vault.unlock(pass);
+        if (r === 'open') easyPasscode = weakPasscode(pass) !== '';
+        result(r, 'That passcode isn’t right.');
       } }, passInput('mind-pass', 'Passcode'), h('button', { class: `btn ${e.device && canUseDevice ? 'quiet' : ''}`, type: 'submit' }, 'Unlock')), msg);
   }
   const eraseButton = () => button('Delete all private entries', () => {
@@ -113,15 +125,30 @@ export function createMind({ today }) {
   }, 'btn quiet');
   function security() {
     const msg = h('p', { role: 'status' }), device = vault.envelope()?.device;
-    return h('details', {}, h('summary', {}, 'Security'),
+    return h('details', { class: 'security' }, h('summary', {}, 'Security'),
       h('p', {}, 'Your entries lock when you leave this section or the app, and after five minutes without a touch.'),
-      canUseDevice ? (device ? button('Turn off Face ID or Touch ID', async () => { await vault.removeDevice(); render(); }, 'btn quiet')
+      device ? h('form', { onsubmit: async (e) => {
+        e.preventDefault();
+        msg.textContent = 'Turning off…';
+        flush();
+        const ok = await vault.removeDevice(read('mind-off')).catch(() => null);
+        if (ok && vault.open && shown) render(); else msg.textContent = ok === false ? 'That passcode isn’t right.' : 'That couldn’t be saved. Try again.';
+      } }, h('h3', {}, 'Face ID or Touch ID is on'), h('p', {}, 'After turning it off, also delete the “Whetstone” passkey in the Passwords app or your password manager.'), passInput('mind-off', 'Your passcode'), h('button', { class: 'btn quiet', type: 'submit' }, 'Turn off Face ID or Touch ID'))
+        : !canUseDevice ? h('p', { class: 'note' }, 'Face ID and Touch ID unlock isn’t available here.')
+        : !addingDevice ? h('form', { onsubmit: async (e) => {
+          e.preventDefault();
+          msg.textContent = 'Checking…';
+          const ok = await vault.check(read('mind-on'));
+          if (!vault.open || !shown) return;
+          if (ok) { addingDevice = true; render(); root.querySelector('.security').open = true; } else msg.textContent = 'That passcode isn’t right.';
+        } }, h('h3', {}, 'Face ID or Touch ID'), h('p', {}, 'If your face or finger isn’t recognised, your iPhone may accept its own passcode instead. Anyone who knows that could then open these entries. If someone else knows it, leave this off.'), passInput('mind-on', 'Your passcode for these entries'), h('button', { class: 'btn quiet', type: 'submit' }, 'Continue'))
         : button('Turn on Face ID or Touch ID', async () => {
           try {
             await withPrompt(async () => { await vault.addDevice(await passkey.register()); });
+            addingDevice = false;
             if (vault.open && shown) render();
           } catch (e) { msg.textContent = e.message === 'unsupported' ? 'This phone can’t use Face ID or Touch ID to encrypt web app data. Keep using your passcode. You can delete the unused “Whetstone” passkey in the Passwords app.' : 'That wasn’t turned on. Your passcode still works.'; }
-        })) : h('p', { class: 'note' }, 'Face ID and Touch ID unlock isn’t available here.'),
+        }),
       h('form', { onsubmit: async (e) => {
         e.preventDefault();
         const next = read('mind-next'), problem = weak(next, read('mind-next2'));
@@ -130,6 +157,7 @@ export function createMind({ today }) {
         flush();
         const ok = await vault.changePasscode(read('mind-old'), next).catch(() => null);
         e.target.reset();
+        if (ok) easyPasscode = false;
         msg.textContent = ok ? `Passcode changed.${device ? ' Turn Face ID or Touch ID on again if you want it.' : ''} Older backups still open with the old one.` : ok === false ? 'Your current passcode isn’t right.' : 'That couldn’t be saved. Your old passcode still works.';
       } }, h('h3', {}, 'Change passcode'), passInput('mind-old', 'Current passcode'), passInput('mind-next', 'New passcode', true), passInput('mind-next2', 'Type it again', true), h('button', { class: 'btn quiet', type: 'submit' }, 'Change passcode')),
       msg, eraseButton());
@@ -153,6 +181,7 @@ export function createMind({ today }) {
       return [h('h1', {}, 'Steady Mind'), h('p', { class: 'lead' }, 'Skills from cognitive behavioural therapy for anxiety and anger. No scores, no streaks.'),
         button('Calm down now', () => open('calm')), h('p', { class: 'hint' }, 'Two minutes of slow breathing. Saves nothing.'),
         !vault.exists ? setUp() : !vault.open ? unlockForm() : [
+          easyPasscode && h('p', { class: 'note' }, 'Your passcode is easier to guess than the app now allows. Change it under Security.'),
           h('h2', {}, 'Private entries'),
           h('ul', { class: 'list' }, row('Thought check', 'Test an anxious or angry thought against the facts', 'thought'), row('Worry test', 'See whether what you fear happens', 'worry', due ? `${due} to check` : null), row('Anger plan', 'Decide now what you’ll do next time', 'plan')),
           button('Lock', lockAndShow, 'btn quiet'), security()],

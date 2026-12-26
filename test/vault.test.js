@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Vault, validEnvelope, random, to64, ITERATIONS } from '../src/vault.js';
+import { Vault, validEnvelope, weakPasscode, random, to64, ITERATIONS } from '../src/vault.js';
 
 const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k), raw: () => [...m.values()].join('') }; };
 const PASS = 'correct horse', SECRET = 'My private worry about work – été 😟';
@@ -60,9 +60,13 @@ test('Face ID or Touch ID opens the same entries, and only with its own secret',
   assert.equal(await v.unlockWithDevice(secret), 'open'); assert.equal(v.data.thoughts[0].what, SECRET);
   v.data.plan = { a: 1 }; await v.save(); v.lock();
   assert.equal(await v.unlock(PASS), 'open'); assert.deepEqual(v.data.plan, { a: 1 });
-  await v.removeDevice(); v.lock();
+  const copy = v.envelope();
+  assert.equal(await v.removeDevice('wrong'), false); assert.ok(v.envelope().device);
+  assert.equal(await v.removeDevice(PASS), true); v.lock();
   assert.equal(await v.unlockWithDevice(secret), 'damaged');
   assert.equal(await v.unlock(PASS), 'open');
+  const mixed = new Vault(store()); mixed.restore({ ...v.envelope(), device: copy.device });
+  assert.equal(await mixed.unlockWithDevice(secret), 'damaged'); // an old backup's copy can't open newer entries
 });
 
 test('changing the passcode replaces the key and turns off device unlock', async () => {
@@ -95,4 +99,34 @@ test('long entries work, and malformed backups are refused', async () => {
   for (const bad of [null, [], {}, { ...e, v: 2 }, { ...e, entries: null }, { ...e, pass: { ...e.pass, iter: 1 } }, { ...e, pass: { ...e.pass, iter: 1e12 } }, { ...e, device: {} }, { ...e, entries: { iv: '<b>', data: 'x' } }]) {
     assert.equal(validEnvelope(bad), false); assert.throws(() => v.restore(bad));
   }
+});
+
+test('locking stops an unlock or a new vault that is still working', async () => {
+  const { v } = await filled(); v.lock();
+  const opening = v.unlock(PASS); v.lock();
+  assert.equal(await opening, 'cancelled'); assert.equal(v.open, false);
+  assert.equal(await v.unlock(PASS), 'open');
+  const fresh = new Vault(store()), making = fresh.create(PASS); fresh.lock(); await making;
+  assert.equal(fresh.open, false); assert.equal(fresh.exists, true); assert.equal(await fresh.unlock(PASS), 'open');
+});
+
+test('erased entries stay erased, even during a passcode change or setup', async () => {
+  const { v } = await filled(), change = v.changePasscode(PASS, 'new passcode');
+  await new Promise((r) => setTimeout(r, 60)); v.erase();
+  await assert.rejects(change); assert.equal(v.exists, false);
+  const fresh = new Vault(store()), making = fresh.create(PASS);
+  await new Promise((r) => setTimeout(r, 5)); fresh.erase();
+  await assert.rejects(making); assert.equal(fresh.exists, false);
+});
+
+test('a second window with an old key can’t overwrite the entries', async () => {
+  const { s, v } = await filled(), other = new Vault(s);
+  await other.unlock(PASS); assert.equal(await v.changePasscode(PASS, 'new passcode'), true);
+  assert.equal(await other.save(), false); await assert.rejects(other.addDevice({ id: 'aWQ=', salt: 'c2FsdA==', secret: random(32) }));
+  v.lock(); assert.equal(await v.unlock('new passcode'), 'open'); assert.equal(v.data.thoughts[0].what, SECRET);
+});
+
+test('easily guessed passcodes are refused, and strong ones are not', () => {
+  for (const p of ['password', 'password1234', 'P@ssw0rd2026!', 'iloveyou12345', 'qwertyuiop123', '25/12/1990 10', '123456789012', 'aaaaaaaaaaaaaa', 'ababababababab', 'ravinder1990', 'short one', 'Whetstone2026']) assert.notEqual(weakPasscode(p), '', p);
+  for (const p of ['blue lamp river stone', 'tiger-coffee-window-nine', 'k7Vq-9mXd-2pLw', 'xQ4!vR8zNt2#Lm', 'été lampe rivière nord']) assert.equal(weakPasscode(p), '', p);
 });
