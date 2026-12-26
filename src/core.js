@@ -585,3 +585,18 @@ export function weakSpots(all, records, detail, today) {
 // The coded sounds in one of our picture words, by spelling: 'tyre' gives [['t', 1], ['r', 4]].
 const CODE = { s: 0, z: 0, t: 1, d: 1, n: 2, m: 3, r: 4, l: 5, sh: 6, ch: 6, j: 6, ck: 7, k: 7, c: 7, g: 7, f: 8, v: 8, p: 9, b: 9 };
 export const codeSounds = (word) => (word.toLowerCase().replace(/mb$/, 'm').match(/sh|ch|ck|[a-z]/g) || []).filter((x) => x in CODE).map((x) => [x, CODE[x]]);
+
+// ---------- The bell that starts and ends timed sessions, as a WAV file ----------
+export function bellWav(rate = 22050, seconds = 3) {
+  const n = rate * seconds, bytes = new Uint8Array(44 + n * 2), view = new DataView(bytes.buffer);
+  const word = (at, s) => { for (let i = 0; i < s.length; i++) bytes[at + i] = s.charCodeAt(i); };
+  word(0, 'RIFF'); view.setUint32(4, 36 + n * 2, true); word(8, 'WAVEfmt '); view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true); word(36, 'data'); view.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    const t = i / rate, fade = Math.min(1, t / 0.005) * Math.min(1, (seconds - t) / 0.05);
+    const tone = 0.5 * Math.sin(2 * Math.PI * 660 * t) * Math.exp(-1.6 * t) + 0.2 * Math.sin(2 * Math.PI * 1320 * t) * Math.exp(-2.6 * t) + 0.1 * Math.sin(2 * Math.PI * 1987 * t) * Math.exp(-4 * t);
+    view.setInt16(44 + i * 2, Math.round(32767 * fade * tone), true);
+  }
+  return bytes;
+}

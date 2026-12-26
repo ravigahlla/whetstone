@@ -300,3 +300,12 @@ test('every training exercise states its evidence, and never as clinical proof',
   }
   assert.doesNotMatch(JSON.stringify(D.RESEARCH), /clinically proven/i);
 });
+
+test('the bell is a valid sound file that is loud enough, never clips and fades out', () => {
+  const b = C.bellWav(), v = new DataView(b.buffer), text = (a, z) => String.fromCharCode(...b.slice(a, z));
+  assert.equal(text(0, 4) + text(8, 16) + text(36, 40), 'RIFFWAVEfmt data');
+  assert.equal(v.getUint32(4, true), b.length - 8); assert.equal(v.getUint32(40, true), b.length - 44);
+  let peak = 0;
+  for (let i = 44; i < b.length; i += 2) peak = Math.max(peak, Math.abs(v.getInt16(i, true)));
+  assert.ok(peak > 15000 && peak < 32000, String(peak)); assert.ok(Math.abs(v.getInt16(b.length - 2, true)) < 50);
+});

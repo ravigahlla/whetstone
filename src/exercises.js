@@ -336,15 +336,24 @@ async function hold(ctx) {
   return { score: r.score, detail: `Held back on ${r.stops - r.slips} of ${r.stops} threes, missed ${r.missed} other${r.missed === 1 ? '' : 's'}. Average reaction ${Math.round(r.mean)} ms, varying by ${Math.round(r.sd)} ms. Steadier is better.` };
 }
 
-const openAudio = () => { try { return new AudioContext(); } catch { return null; } }; // no sound: finishes silently
-function chime(audio) {
-  if (!audio) return;
-  const o = audio.createOscillator(), g = audio.createGain();
-  g.gain.setValueAtTime(0.2, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 1.5);
-  o.frequency.value = 660; o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + 1.5);
+// iPhones can leave Web Audio silent, so the bell is an ordinary sound. Marking it 'ambient' keeps it
+// quiet when the phone is on silent, and lets music carry on. A phone that can't do that gets no bell.
+// The first ring must happen inside a tap; after that the same player can ring by itself.
+let bell = null;
+function ringBell() {
+  const session = navigator.audioSession;
+  if (!session && navigator.maxTouchPoints > 0) return;
+  const release = () => { if (session) session.type = 'auto'; }; // so voice answers can use the microphone
+  try {
+    bell ||= new Audio(URL.createObjectURL(new Blob([C.bellWav()], { type: 'audio/wav' })));
+    if (session) session.type = 'ambient';
+    bell.onended = release;
+    bell.currentTime = 0;
+    bell.play().catch(release); // blocked: finishes silently
+  } catch { release(); }
 }
 const pickMinutes = (signal, row, lengths, suggested) => until(signal, (done) => {
-  for (const m of lengths) row.append(button([`${m} min`, m === suggested && h('small', {}, 'Suggested')], () => done(m), `option ${m === suggested ? 'on' : ''}`));
+  for (const m of lengths) row.append(button([`${m} min`, m === suggested && h('small', {}, 'Suggested')], () => { ringBell(); done(m); }, `option ${m === suggested ? 'on' : ''}`));
 });
 // Counts down by the clock, so it stays right if the phone locks. Resolves with whole minutes done.
 async function countdown({ stage, signal }, { start, minutes, title, hint, drifts, onDrift }) {
@@ -380,13 +389,11 @@ async function countdown({ stage, signal }, { start, minutes, title, hint, drift
 }
 async function deep(ctx) {
   const { stage, signal, state, save } = ctx;
-  let audio = null;
   if (!state.activeFocus) {
     const task = h('input', { type: 'text', id: 'task', maxlength: 80, placeholder: 'Finish the first draft', autocomplete: 'off' });
     const row = h('div', { class: 'options three' });
     put(stage, h('label', { class: 'ask', for: 'task' }, 'What will you work on?'), task, h('p', { class: 'ask' }, 'For how long?'), row);
     const minutes = await pickMinutes(signal, row, [10, 25, 50], C.suggestFocus(state.focusDone));
-    audio = openAudio();
     state.activeFocus = { start: Date.now(), minutes, task: task.value.trim(), drifts: 0 };
     save();
   }
@@ -397,7 +404,7 @@ async function deep(ctx) {
   });
   state.activeFocus = null;
   if (mins < 5) { save(); return { score: 0, detail: 'Sessions under 5 minutes aren’t counted. Come back when you have a clear stretch.', uncounted: true }; }
-  if (mins >= f.minutes) chime(audio);
+  if (mins >= f.minutes) ringBell();
   state.focusMinutes += mins;
   if (mins >= f.minutes) state.focusDone[f.minutes] = (state.focusDone[f.minutes] || 0) + 1;
   return { score: 1, headline: `${mins} min`, best: mins, xp: mins * 2, detail: `${mins} minutes of focus. You noticed ${plural(f.drifts, 'drift')}.` };
@@ -407,14 +414,13 @@ async function breath(ctx) {
   const row = h('div', { class: 'options three' });
   put(stage, h('p', { class: 'prompt' }, 'Sit comfortably. Count each breath out, from 1 to 10, then start again.'), h('p', { class: 'ask' }, 'For how long?'), row);
   const minutes = await pickMinutes(signal, row, [5, 10, 13], C.suggestBreath(state.breathDone));
-  const audio = openAudio();
   let drifts = 0;
   const mins = await countdown(ctx, {
     start: Date.now(), minutes, title: 'Count each breath out, 1 to 10', drifts, onDrift: () => ++drifts,
-    hint: 'When you notice your mind has wandered, tap and go back to 1. Close your eyes if you like. A chime marks the end if your sound is on.',
+    hint: 'When you notice your mind has wandered, tap and go back to 1. Close your eyes if you like. The bell you just heard rings again at the end. If you didn’t hear it, check your volume and that your phone isn’t on silent.',
   });
   if (mins < 2) return { score: 0, detail: 'Sessions under 2 minutes aren’t counted. Try again when you have a quiet moment.', uncounted: true };
-  if (mins >= minutes) { chime(audio); state.breathDone[minutes] = (state.breathDone[minutes] || 0) + 1; }
+  if (mins >= minutes) { ringBell(); state.breathDone[minutes] = (state.breathDone[minutes] || 0) + 1; }
   return { score: 1, headline: `${mins} min`, best: mins, xp: mins * 2, detail: `${plural(mins, 'minute')} of steady breathing. You noticed your mind wander ${drifts === 1 ? 'once' : `${drifts} times`}, and each return is practice.` };
 }
 
