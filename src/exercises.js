@@ -339,16 +339,19 @@ async function hold(ctx) {
 // iPhones can leave Web Audio silent, so the bell is an ordinary sound. Marking it 'ambient' keeps it
 // quiet when the phone is on silent, and lets music carry on. A phone that can't do that gets no bell.
 // The first ring must happen inside a tap; after that the same player can ring by itself.
-let bell = null;
-function ringBell() {
+// The soft helper bell uses the same player for that reason.
+let bell = null, rings = 0;
+const bellSounds = {};
+function ringBell(kind = 'full') {
   const session = navigator.audioSession;
   if (!session && navigator.maxTouchPoints > 0) return;
-  const release = () => { if (session) session.type = 'auto'; }; // so voice answers can use the microphone
+  const mine = ++rings, release = () => { if (session && mine === rings) session.type = 'auto'; }; // so voice answers can use the microphone
   try {
-    bell ||= new Audio(URL.createObjectURL(new Blob([C.bellWav()], { type: 'audio/wav' })));
+    bell ||= new Audio();
+    const src = bellSounds[kind] ||= URL.createObjectURL(new Blob([C.bellWav(kind === 'soft' ? { seconds: 1.5, pitch: 440, level: 0.45 } : {})], { type: 'audio/wav' }));
     if (session) session.type = 'ambient';
     bell.onended = release;
-    bell.currentTime = 0;
+    if (bell.src !== src) bell.src = src; else bell.currentTime = 0;
     bell.play().catch(release); // blocked: finishes silently
   } catch { release(); }
 }
@@ -356,7 +359,7 @@ const pickMinutes = (signal, row, lengths, suggested) => until(signal, (done) =>
   for (const m of lengths) row.append(button([`${m} min`, m === suggested && h('small', {}, 'Suggested')], () => { ringBell(); done(m); }, `option ${m === suggested ? 'on' : ''}`));
 });
 // Counts down by the clock, so it stays right if the phone locks. Resolves with whole minutes done.
-async function countdown({ stage, signal }, { start, minutes, title, hint, drifts, onDrift }) {
+async function countdown({ stage, signal }, { start, minutes, title, hint, drifts, onDrift, onTime }) {
   let lock = null;
   const keepAwake = async () => {
     try { if (document.visibilityState === 'visible' && !signal.aborted) lock = await navigator.wakeLock.request('screen'); } catch { /* unsupported */ }
@@ -373,6 +376,7 @@ async function countdown({ stage, signal }, { start, minutes, title, hint, drift
       const tick = () => {
         const left = total - (Date.now() - start);
         if (left <= 0) { done(); return; }
+        onTime?.(total - left);
         const sec = Math.ceil(left / 1000);
         clock.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
       };
@@ -409,18 +413,38 @@ async function deep(ctx) {
   if (mins >= f.minutes) state.focusDone[f.minutes] = (state.focusDone[f.minutes] || 0) + 1;
   return { score: 1, headline: `${mins} min`, best: mins, xp: mins * 2, detail: `${mins} minutes of focus. You noticed ${plural(f.drifts, 'drift')}.` };
 }
+const bellName = (every) => ({ 0: 'Off', 30: '30 sec', 60: '1 min', 120: '2 min' })[every];
+function bellPicker(state, save) {
+  const row = h('div', { class: 'options four', role: 'group', 'aria-label': 'Helper bell' }), note = h('p', { class: 'hint' });
+  const paint = () => {
+    const { every } = state.bell, next = C.nextBell(state.bell);
+    put(row, [0, 30, 60, 120].map((s) => h('button', { type: 'button', class: `option ${s === every ? 'on' : ''}`, 'aria-pressed': String(s === every), onclick: () => {
+      if (s) ringBell('soft');
+      if (s === every) return;
+      state.bell = { every: s, sessions: 0 }; save(); paint();
+      row.querySelector('.on').focus();
+    } }, bellName(s))));
+    note.textContent = next !== null ? `You’ve finished ${C.BELL_SESSIONS} full sessions with this bell. Ready to try ${next ? `every ${bellName(next)}` : 'without it'}?`
+      : every ? 'A soft bell at uneven times. When you hear it, ask: am I still counting?' : 'A soft bell now and then, if you’d like help staying with your breath. The aim is to need it less over time.';
+  };
+  paint();
+  return [h('p', { class: 'ask' }, 'Helper bell, about every'), row, note];
+}
 async function breath(ctx) {
-  const { stage, signal, state } = ctx;
+  const { stage, signal, state, save, rng } = ctx;
   const row = h('div', { class: 'options three' });
-  put(stage, h('p', { class: 'prompt' }, 'Sit comfortably. Count each breath out, from 1 to 10, then start again.'), h('p', { class: 'ask' }, 'For how long?'), row);
+  put(stage, h('p', { class: 'prompt' }, 'Sit comfortably. Count each breath out, from 1 to 10, then start again.'), bellPicker(state, save), h('p', { class: 'ask' }, 'For how long?'), row, h('p', { class: 'hint' }, 'Tap a time to begin.'));
   const minutes = await pickMinutes(signal, row, [5, 10, 13], C.suggestBreath(state.breathDone));
+  const { every } = state.bell, bells = C.bellTimes(minutes, every, rng);
   let drifts = 0;
   const mins = await countdown(ctx, {
     start: Date.now(), minutes, title: 'Count each breath out, 1 to 10', drifts, onDrift: () => ++drifts,
-    hint: 'When you notice your mind has wandered, tap and go back to 1. Close your eyes if you like. The bell you just heard rings again at the end. If you didn’t hear it, check your volume and that your phone isn’t on silent.',
+    // Bells missed while the app was in the background are skipped, not played late.
+    onTime: (ms) => { let due = null; while (bells.length && bells[0] <= ms) due = bells.shift(); if (due !== null && ms - due < 2000) ringBell('soft'); },
+    hint: `When you notice your mind has wandered, tap and go back to 1. Close your eyes if you like. ${every ? 'A softer bell will check in with you. ' : ''}The bell you just heard rings again at the end. If you didn’t hear it, check your volume and that your phone isn’t on silent.`,
   });
   if (mins < 2) return { score: 0, detail: 'Sessions under 2 minutes aren’t counted. Try again when you have a quiet moment.', uncounted: true };
-  if (mins >= minutes) { ringBell(); state.breathDone[minutes] = (state.breathDone[minutes] || 0) + 1; }
+  if (mins >= minutes) { ringBell(); state.breathDone[minutes] = (state.breathDone[minutes] || 0) + 1; if (every) state.bell.sessions++; }
   return { score: 1, headline: `${mins} min`, best: mins, xp: mins * 2, detail: `${plural(mins, 'minute')} of steady breathing. You noticed your mind wander ${drifts === 1 ? 'once' : `${drifts} times`}, and each return is practice.` };
 }
 
