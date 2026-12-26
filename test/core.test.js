@@ -309,3 +309,27 @@ test('the bell is a valid sound file that is loud enough, never clips and fades 
   for (let i = 44; i < b.length; i += 2) peak = Math.max(peak, Math.abs(v.getInt16(i, true)));
   assert.ok(peak > 15000 && peak < 32000, String(peak)); assert.ok(Math.abs(v.getInt16(b.length - 2, true)) < 50);
 });
+
+test('helper bells are uneven, near the chosen gap, and clear of the end bell', () => {
+  for (const minutes of [5, 10, 13]) for (const every of [30, 60, 120]) for (let seed = 1; seed <= 200; seed++) {
+    const t = C.bellTimes(minutes, every, C.makeRng(seed)), gaps = t.map((x, i) => x - (t[i - 1] || 0));
+    assert.ok(t.length >= 1 && gaps.every((g) => g >= every * 750 - 1 && g <= every * 1250 + 1), `${minutes} ${every} ${gaps}`);
+    assert.ok(t.at(-1) <= minutes * 60000 - 15000 && minutes * 60000 - t.at(-1) <= 15000 + every * 1250);
+    if (t.length > 2) assert.ok(new Set(gaps).size > 1);
+  }
+  assert.deepEqual(C.bellTimes(5, 0, Math.random), []);
+});
+test('the helper bell steps down only after five full sessions, and only as a suggestion', () => {
+  assert.deepEqual([[30, 4], [30, 5], [60, 5], [120, 7], [0, 9]].map(([every, sessions]) => C.nextBell({ every, sessions })), [null, 60, 120, 0, null]);
+});
+test('the helper bell is softer and shorter than the start and end bell', () => {
+  const peak = (b) => { const v = new DataView(b.buffer); let p = 0; for (let i = 44; i < b.length; i += 2) p = Math.max(p, Math.abs(v.getInt16(i, true))); return p; };
+  const full = C.bellWav(), soft = C.bellWav({ seconds: 1.5, pitch: 440, level: 0.45 });
+  assert.ok(peak(soft) < peak(full) * 0.6 && peak(soft) > 5000); assert.ok(soft.length < full.length * 0.6);
+});
+test('progress saved before the helper bell still loads, with the bell off', () => {
+  const { bell, ...older } = freshState(), now = migrate(JSON.parse(JSON.stringify({ ...older, xp: 321, breathDone: { 5: 3 } })));
+  assert.deepEqual(now.bell, { every: 0, sessions: 0 }); assert.equal(now.xp, 321); assert.ok(validState(now));
+  for (const bad of [null, {}, { every: 5, sessions: 0 }, { every: 30, sessions: -1 }]) assert.equal(validState({ ...now, bell: bad }), false);
+  assert.deepEqual(migrate({ ...now, bell: { every: 60, sessions: 2 } }).bell, { every: 60, sessions: 2 });
+});

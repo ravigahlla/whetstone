@@ -587,7 +587,7 @@ const CODE = { s: 0, z: 0, t: 1, d: 1, n: 2, m: 3, r: 4, l: 5, sh: 6, ch: 6, j: 
 export const codeSounds = (word) => (word.toLowerCase().replace(/mb$/, 'm').match(/sh|ch|ck|[a-z]/g) || []).filter((x) => x in CODE).map((x) => [x, CODE[x]]);
 
 // ---------- The bell that starts and ends timed sessions, as a WAV file ----------
-export function bellWav(rate = 22050, seconds = 3) {
+export function bellWav({ rate = 22050, seconds = 3, pitch = 660, level = 1 } = {}) {
   const n = rate * seconds, bytes = new Uint8Array(44 + n * 2), view = new DataView(bytes.buffer);
   const word = (at, s) => { for (let i = 0; i < s.length; i++) bytes[at + i] = s.charCodeAt(i); };
   word(0, 'RIFF'); view.setUint32(4, 36 + n * 2, true); word(8, 'WAVEfmt '); view.setUint32(16, 16, true);
@@ -595,8 +595,24 @@ export function bellWav(rate = 22050, seconds = 3) {
   view.setUint16(32, 2, true); view.setUint16(34, 16, true); word(36, 'data'); view.setUint32(40, n * 2, true);
   for (let i = 0; i < n; i++) {
     const t = i / rate, fade = Math.min(1, t / 0.005) * Math.min(1, (seconds - t) / 0.05);
-    const tone = 0.5 * Math.sin(2 * Math.PI * 660 * t) * Math.exp(-1.6 * t) + 0.2 * Math.sin(2 * Math.PI * 1320 * t) * Math.exp(-2.6 * t) + 0.1 * Math.sin(2 * Math.PI * 1987 * t) * Math.exp(-4 * t);
-    view.setInt16(44 + i * 2, Math.round(32767 * fade * tone), true);
+    const tone = 0.5 * Math.sin(2 * Math.PI * pitch * t) * Math.exp(-1.6 * t) + 0.2 * Math.sin(2 * Math.PI * pitch * 2 * t) * Math.exp(-2.6 * t) + 0.1 * Math.sin(2 * Math.PI * pitch * 3.01 * t) * Math.exp(-4 * t);
+    view.setInt16(44 + i * 2, Math.round(32767 * level * fade * tone), true);
   }
   return bytes;
+}
+
+// ---------- Helper bell: a soft reminder in Steady Breath that fades out over time ----------
+export const BELL_STAGES = [30, 60, 120, 0]; // seconds between bells; 0 is no bell
+export const BELL_SESSIONS = 5;
+// The stage to suggest next, or null to stay put. Only ever a suggestion.
+export const nextBell = ({ every, sessions }) => (every && sessions >= BELL_SESSIONS ? BELL_STAGES[BELL_STAGES.indexOf(every) + 1] : null);
+// When to ring, in ms from the start. Uneven, so it can't be anticipated, and never close to the end bell.
+export function bellTimes(minutes, every, rng) {
+  const times = [], last = minutes * 60000 - 15000;
+  if (!every) return times;
+  for (let t = 0; ;) {
+    t += every * 1000 * (0.75 + rng() * 0.5);
+    if (t > last) return times;
+    times.push(Math.round(t));
+  }
 }

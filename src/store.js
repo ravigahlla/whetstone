@@ -7,7 +7,7 @@ export function freshState() {
     v: 1, xp: 0, days: {}, ex: {}, streak: { count: 0, last: null, freezes: 1, best: 0 },
     cards: STARTER_CARDS.map((c, i) => ({ ...c, id: `s${i}` })), nextCard: 1,
     seenArguments: [], palace: [...DEFAULT_PALACE], lastPalace: null, badges: {}, focusMinutes: 0, activeFocus: null,
-    checks: [], start: null, length: 'short', voice: false, detail: {}, focusDone: {}, breathDone: {}, missedSums: [],
+    checks: [], start: null, length: 'short', voice: false, detail: {}, focusDone: {}, breathDone: {}, missedSums: [], bell: { every: 0, sessions: 0 },
   };
 }
 
@@ -30,6 +30,7 @@ export function validState(s) {
     && (s.start === null || day(s.start)) && ['short', 'standard', 'long'].includes(s.length) && typeof s.voice === 'boolean'
     && isObj(s.detail) && Object.values(s.detail).every((t) => isObj(t) && num(t.n) && num(t.right)) && isObj(s.focusDone) && Object.values(s.focusDone).every(num)
     && isObj(s.breathDone) && Object.values(s.breathDone).every(num)
+    && isObj(s.bell) && [0, 30, 60, 120].includes(s.bell.every) && Number.isInteger(s.bell.sessions) && s.bell.sessions >= 0
     && Array.isArray(s.missedSums) && s.missedSums.every((x) => isObj(x) && typeof x.text === 'string' && num(x.answer) && num(x.step) && day(x.due))
     && isObj(s.badges) && Object.values(s.badges).every(day);
 }
@@ -37,7 +38,7 @@ export function validState(s) {
 // Brings older saved progress and backups up to date. Results from retired exercises are kept, not shown.
 export function migrate(s) {
   if (!isObj(s)) return s;
-  const out = { breathDone: {}, missedSums: [], ...s };
+  const out = { breathDone: {}, missedSums: [], bell: { every: 0, sessions: 0 }, ...s };
   if (isObj(s.days)) out.days = Object.fromEntries(Object.entries(s.days).map(([k, d]) => [k, isObj(d) && Array.isArray(d.plan) ? { ...d, plan: d.plan.filter((id) => id !== 'calibrate') } : d]));
   return out;
 }
