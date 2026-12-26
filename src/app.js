@@ -13,7 +13,7 @@ const main = document.getElementById('main');
 const nav = document.getElementById('nav');
 const today = () => C.dayKey(new Date());
 let renderedDay = today();
-const mind = createMind({ today, back: () => go('today') });
+const mind = createMind({ today });
 
 function save() {
   document.getElementById('storage-warning').hidden = persist(state);
@@ -334,13 +334,15 @@ function screenProgress() {
       button('Save a backup', () => shareFile(`whetstone-backup-${today()}.json`, JSON.stringify({ ...state, mind: mind.backup() }))), button('Restore a backup', () => file.click(), 'btn quiet'), file, msg)];
 }
 
-const TABS = { today: ['Today', screenToday], train: ['Train', screenTrain], cards: ['Cards', screenCards], learn: ['Learn', screenLearn], progress: ['Progress', screenProgress] };
+const TABS = { today: ['Today', screenToday], train: ['Train', screenTrain], cards: ['Cards', screenCards], learn: ['Learn', screenLearn], mind: ['Mind', () => mind.screen()], progress: ['Progress', screenProgress] };
 function go(name, lesson = null) {
+  // Tapping Mind while already there goes back to its first screen without locking.
+  if (tab === 'mind' && name === 'mind') { mind.home(); return; }
   if (tab === 'mind') mind.leave();
   tab = name; openLesson = lesson; renderedDay = today();
   nav.hidden = false;
-  put(nav, Object.entries(TABS).map(([k, [label]]) => h('button', { type: 'button', 'aria-current': k === (name === 'plan' || name === 'mind' ? 'today' : name) ? 'page' : null, onclick: () => go(k) }, label)));
-  put(main, name === 'plan' ? screenPlan() : name === 'mind' ? mind.screen() : TABS[name][1]());
+  put(nav, Object.entries(TABS).map(([k, [label]]) => h('button', { type: 'button', 'aria-current': k === (name === 'plan' ? 'today' : name) ? 'page' : null, onclick: () => go(k) }, label)));
+  put(main, name === 'plan' ? screenPlan() : TABS[name][1]());
   scrollTo(0, 0);
   if (lesson) document.getElementById('lesson').scrollIntoView();
 }
