@@ -9,7 +9,7 @@ const IDLE_MS = 5 * 60000, MIN_PASSCODE = 8;
 const nice = (d) => new Date(`${d}T12:00`).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' });
 const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
 
-export function createMind({ today, back }) {
+export function createMind({ today }) {
   const vault = new Vault(localStorage);
   const root = h('div', { class: 'mind' });
   let view = 'home', shown = false, calm = null, idle = 0, draftTimer = 0, prompting = false, canUseDevice = false;
@@ -150,7 +150,7 @@ export function createMind({ today, back }) {
   const screens = {
     home: () => {
       const due = vault.open ? dueWorries().length : 0;
-      return [button('Back to today', back, 'link'), h('h1', {}, 'Steady Mind'), h('p', { class: 'lead' }, 'Skills from cognitive behavioural therapy for anxiety and anger. No scores, no streaks.'),
+      return [h('h1', {}, 'Steady Mind'), h('p', { class: 'lead' }, 'Skills from cognitive behavioural therapy for anxiety and anger. No scores, no streaks.'),
         button('Calm down now', () => open('calm')), h('p', { class: 'hint' }, 'Two minutes of slow breathing. Saves nothing.'),
         !vault.exists ? setUp() : !vault.open ? unlockForm() : [
           h('h2', {}, 'Private entries'),
@@ -240,7 +240,7 @@ export function createMind({ today, back }) {
 
   return {
     screen() { shown = true; view = 'home'; render(); return root; },
-    leave, hide,
+    home: () => open('home'), leave, hide,
     backup: () => vault.envelope() ?? undefined,
     exists: () => vault.exists,
     validBackup: validEnvelope,
