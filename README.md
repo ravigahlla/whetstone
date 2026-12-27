@@ -2,6 +2,8 @@
 
 A daily training app for memory, calculation and focus. It installs to an iPhone home screen, works offline and keeps all results on the phone.
 
+**[Try the demo](https://ravigahlla.github.io/whetstone/?demo)** (made-up progress, nothing is saved)
+
 ## Run it
 
 ```bash
@@ -32,6 +34,7 @@ Install [pre-commit](https://pre-commit.com) and [gitleaks](https://github.com/g
 | `src/app.js` | Screens and navigation |
 | `src/store.js` | On-phone storage and backup validation |
 | `src/mind.js` | Steady Mind: calming, thought checks, worry tests and an anger plan |
+| `src/demo.js` | Demo mode with made-up progress |
 | `src/vault.js` | Encrypted storage for Steady Mind entries |
 | `src/passkey.js` | Face ID or Touch ID unlock for those entries |
 | `src/voice.js` | Optional spoken answers |

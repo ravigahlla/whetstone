@@ -3,19 +3,22 @@ import { SKILLS, EXTRA_SKILLS, LESSONS, LESSON_FOR, YEAR, RESEARCH, FLAW_MEANING
 import { EXERCISES, byId, NEW_PER_DAY, codeHelp, flawHelp } from './exercises.js';
 import { load, save as persist, validState, migrate } from './store.js';
 import { createMind } from './mind.js';
+import { DEMO, demoState } from './demo.js';
 import * as voice from './voice.js';
 import { h, s, put, meter, button, shareFile } from './ui.js';
 
-let state = load();
+let state = DEMO ? demoState(C.dayKey(new Date()), EXERCISES) : load();
 let tab = 'today';
 let running = null;
 const main = document.getElementById('main');
 const nav = document.getElementById('nav');
 const today = () => C.dayKey(new Date());
 let renderedDay = today();
-const mind = createMind({ today });
+// The demo leaves Steady Mind out: nobody should type private thoughts into a demo.
+const mind = DEMO ? null : createMind({ today });
 
 function save() {
+  if (DEMO) return;
   document.getElementById('storage-warning').hidden = persist(state);
 }
 const dueCards = () => C.dueQueue(state.cards, today(), NEW_PER_DAY - (state.days[today()]?.newCards || 0)).length;
@@ -101,7 +104,7 @@ async function runExercise(ex) {
   }
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { mind.hide(); if (running?.ex.timed) running.ctl.abort('hidden'); }
+  if (document.visibilityState === 'hidden') { mind?.hide(); if (running?.ex.timed) running.ctl.abort('hidden'); }
   else if (!running && !nav.hidden && tab !== 'mind' && renderedDay !== today()) go(tab);
 });
 
@@ -191,7 +194,7 @@ function screenToday() {
       h('p', {}, state.checks.length ? 'Repeat the same three tasks to see how far you’ve come.' : 'Three short tasks set your starting levels and give your 12-month plan real numbers.'),
       button('Take the check, about 5 min', () => openExercise('check'))),
     h('ul', { class: 'list gap' }, h('li', {}, h('button', { type: 'button', class: 'row', onclick: () => go('plan') }, h('span', { class: 'grow' }, h('strong', {}, `Month ${month()} of 12: ${YEAR[month() - 1].title}`), h('small', {}, YEAR[month() - 1].real)))),
-      h('li', {}, h('button', { type: 'button', class: 'row', onclick: () => go('mind') }, h('span', { class: 'grow' }, h('strong', {}, 'Steady Mind'), h('small', {}, 'For anxiety and anger: calm down now, or check a thought'))))),
+      mind && h('li', {}, h('button', { type: 'button', class: 'row', onclick: () => go('mind') }, h('span', { class: 'grow' }, h('strong', {}, 'Steady Mind'), h('small', {}, 'For anxiety and anger: calm down now, or check a thought'))))),
     h('h2', {}, 'Today’s session'),
     h('ul', { class: 'list' }, day.plan.map((id) => exerciseRow(byId[id], day.done.includes(id)))),
     next ? button(day.done.length ? `Continue, about ${minutes} min left` : `Start, about ${minutes} min`, () => openExercise(next), checkDue() && !state.checks.length ? 'btn quiet' : 'btn')
@@ -330,11 +333,12 @@ function screenProgress() {
     h('section', { class: 'panel' }, h('h2', {}, 'Settings'), h('label', { for: 'length' }, 'Daily session'), lengthSelect,
       h('label', { class: 'check' }, voiceBox, 'Answer by voice'),
       h('p', {}, voice.supported ? 'Adds a Speak button to exercises that support it. Your phone may send the audio to Apple or Google to recognise it, and it may not work offline. Tapping always works.' : 'This browser doesn’t offer speech recognition, so answers are by tapping.')),
-    h('section', { class: 'panel' }, h('h2', {}, 'Backup'), h('p', {}, 'Your progress is stored only on this phone. Save a copy now and then: deleting the app deletes it. Steady Mind entries are included, but stay encrypted.'),
+    !DEMO && h('section', { class: 'panel' }, h('h2', {}, 'Backup'), h('p', {}, 'Your progress is stored only on this phone. Save a copy now and then: deleting the app deletes it. Steady Mind entries are included, but stay encrypted.'),
       button('Save a backup', () => shareFile(`whetstone-backup-${today()}.json`, JSON.stringify({ ...state, mind: mind.backup() }))), button('Restore a backup', () => file.click(), 'btn quiet'), file, msg)];
 }
 
 const TABS = { today: ['Today', screenToday], train: ['Train', screenTrain], cards: ['Cards', screenCards], learn: ['Learn', screenLearn], mind: ['Mind', () => mind.screen()], progress: ['Progress', screenProgress] };
+if (DEMO) delete TABS.mind;
 function go(name, lesson = null) {
   // Tapping Mind while already there goes back to its first screen without locking.
   if (tab === 'mind' && name === 'mind') { mind.home(); return; }
@@ -346,8 +350,9 @@ function go(name, lesson = null) {
   scrollTo(0, 0);
   if (lesson) document.getElementById('lesson').scrollIntoView();
 }
+if (DEMO) { document.getElementById('demo').hidden = false; document.title = 'Whetstone demo'; awardBadges(); }
 go('today');
 save();
-navigator.storage?.persist?.();
+if (!DEMO) navigator.storage?.persist?.();
 // The offline worker is skipped on localhost so edits show up at once (add ?sw to test it there).
-if ('serviceWorker' in navigator && (location.hostname !== 'localhost' || location.search === '?sw')) navigator.serviceWorker.register('sw.js');
+if (!DEMO && 'serviceWorker' in navigator && (location.hostname !== 'localhost' || location.search === '?sw')) navigator.serviceWorker.register('sw.js');
