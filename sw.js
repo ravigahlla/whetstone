@@ -1,9 +1,9 @@
 // Offline support. VERSION is a hash of the app's files, written by `npm run stamp`.
-const VERSION = '474c414812cf';
+const VERSION = 'd1ffaac1c53e';
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'src/app.js', 'src/core.js', 'src/content.js', 'src/exercises.js', 'src/store.js', 'src/ui.js', 'src/voice.js',
-  'src/mind.js', 'src/vault.js', 'src/passkey.js',
+  'src/mind.js', 'src/vault.js', 'src/passkey.js', 'src/demo.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 const CACHE = `whetstone-${VERSION}`;
